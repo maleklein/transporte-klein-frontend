@@ -9,15 +9,18 @@ import {
   IconoCamion,
   IconoCampana,
   IconoEtiqueta,
+  IconoInicio,
   IconoReintentar,
 } from '../components/Iconos';
 import { listarCargas, obtenerMisPostulaciones } from '../api/cargas';
+import { motivoSinCapacidad } from '../utils/carga';
 import { listarNotificaciones } from '../api/notificaciones';
 import { usuarioActual } from '../api/sesion';
 import { ErrorDeApi } from '../api/usuarios';
-import { formatearFecha } from '../utils/carga';
+import { textoFechaRetiro } from '../utils/carga';
 import { esViajeEnCurso, grupoDePostulacion } from '../utils/postulaciones';
 import { desdeInicio } from '../utils/volver';
+import { useAvisoSinConexion } from '../components/contextoConexion';
 import './PanelCamionero.css';
 
 /** Cuántos viajes en curso se listan en el panel; el resto, en Mis viajes. */
@@ -36,6 +39,7 @@ const MAXIMO_VIAJES_A_LA_VISTA = 3;
  */
 function useDato(pedir, version, queFallo) {
   const [dato, setDato] = useState({ estado: 'cargando', valor: null, error: '' });
+  const avisarSiFaltaConexion = useAvisoSinConexion();
 
   useEffect(() => {
     const controlador = new AbortController();
@@ -45,6 +49,8 @@ function useDato(pedir, version, queFallo) {
       .then((valor) => setDato({ estado: 'ok', valor, error: '' }))
       .catch((fallo) => {
         if (fallo?.name === 'AbortError') return;
+        // Sin conexión, el panel entero pasa a la pantalla de "Sin conexión".
+        if (avisarSiFaltaConexion(fallo)) return;
         setDato({
           estado: 'error',
           valor: null,
@@ -129,7 +135,8 @@ export default function PanelCamionero() {
   const lista = postulaciones.valor ?? [];
   const viajesEnCurso = lista.filter(esViajeEnCurso);
   const enEspera = lista.filter((postulacion) => grupoDePostulacion(postulacion) === 'espera');
-  const cantidadCargas = cargas.valor?.length ?? 0;
+  // Sólo las que su vehículo puede llevar: las demás no son "disponibles" para él.
+  const cantidadCargas = cargas.valor?.filter((carga) => !motivoSinCapacidad(carga)).length ?? 0;
   // El backend devuelve 100 como máximo, igual que para el contador de la barra.
   const cantidadNoLeidas = noLeidas.valor?.length ?? 0;
   const textoNoLeidas = cantidadNoLeidas > 99 ? '99+' : cantidadNoLeidas;
@@ -145,15 +152,20 @@ export default function PanelCamionero() {
 
       <main className="us-contenido pcm-contenido">
         <div className="us-encabezado">
-          <h1>{nombre ? `Hola, ${nombre}` : 'Mi panel'}</h1>
+          <h1 className="ds-titulo-pagina">
+            <IconoInicio width={26} height={26} />
+            {nombre ? `Hola, ${nombre}` : 'Mi panel'}
+          </h1>
         </div>
         <p className="pcm-intro">Así está tu trabajo hoy. Tocá cada tarjeta para ir a esa sección.</p>
 
         {errores.length > 0 && (
-          <div className="pcm-aviso-error" role="alert">
-            <IconoAlerta width={22} height={22} />
+          <div className="ds-aviso ds-aviso--error pcm-aviso-error" role="alert">
             <span className="pcm-aviso-error__texto">
-              {errores.map((dato) => dato.error).join(' ')} Los accesos siguen funcionando.
+              <IconoAlerta width={22} height={22} />
+              <span>
+                {errores.map((dato) => dato.error.replace(/([^.!?])$/, '$1.')).join(' ')} Los accesos siguen funcionando.
+              </span>
             </span>
             <button
               type="button"
@@ -238,7 +250,7 @@ export default function PanelCamionero() {
                     </span>
                     <span className="pcm-viaje__fecha">
                       <IconoCalendario width={16} height={16} />
-                      Retiro: {formatearFecha(viaje.fecha_retiro)}
+                      Retiro: {textoFechaRetiro(viaje.fecha_retiro)}
                     </span>
                   </Link>
                 </li>

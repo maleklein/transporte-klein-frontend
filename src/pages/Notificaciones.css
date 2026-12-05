@@ -5,30 +5,11 @@
    ========================================================================== */
 
 .nt-contenido {
-  max-width: 760px;
+  max-width: var(--ancho-medio);
   margin: 0 auto;
-  padding: 28px;
+  padding: var(--margen-pagina);
 }
 
-.nt-volver {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 14px;
-  padding: 4px 2px;
-  background: none;
-  border: none;
-  border-radius: var(--radio-chico);
-  font-family: var(--fuente);
-  font-size: var(--texto-base);
-  font-weight: 700;
-  color: var(--color-primario);
-  cursor: pointer;
-}
-
-.nt-volver:hover {
-  text-decoration: underline;
-}
 
 .nt-encabezado {
   display: flex;
@@ -41,7 +22,7 @@
 
 .nt-titulo {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   margin: 0;
   font-size: var(--texto-titulo);
@@ -90,22 +71,21 @@
   color: var(--color-texto-suave);
 }
 
-.nt-aviso-error {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-  padding: 14px 16px;
-  border: 2px solid var(--color-peligro);
-  border-radius: var(--radio-chico);
-  background: var(--color-peligro-claro);
-  color: var(--color-peligro-oscuro);
-  font-weight: 600;
-}
-
 /* --------------------------------------------------------------------------
    Cada aviso.
    -------------------------------------------------------------------------- */
+
+/* Un grupo por antigüedad: Hoy, Ayer, Últimos 7 días, Últimos 30 días, Anteriores. */
+.nt-grupo + .nt-grupo {
+  margin-top: 28px;
+}
+
+.nt-grupo__titulo {
+  margin: 0 0 12px;
+  font-size: var(--texto-label);
+  font-weight: 700;
+  color: var(--color-texto);
+}
 
 .nt-lista {
   display: flex;
@@ -129,10 +109,30 @@
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
-.nt-item:hover,
-.nt-item:focus-within {
+/* El aviso entero se abre. Al pasar el mouse se marca como los
+   accesos del panel: borde azul, sombra y la manito. En el celular el hover
+   queda pegado después de tocar, así que ahí sólo se marca mientras se toca
+   (:active). El foco del teclado, con :focus-visible (no :focus-within, que
+   en Android también queda pegado al tocar). */
+.nt-item--clickeable {
+  cursor: pointer;
+}
+
+.nt-item--clickeable:active,
+.nt-item--clickeable:has(:focus-visible) {
   border-color: var(--color-primario);
   box-shadow: 0 4px 14px rgba(31, 78, 121, 0.12);
+}
+
+@media (hover: hover) {
+  .nt-item--clickeable:hover {
+    border-color: var(--color-primario);
+    box-shadow: 0 4px 14px rgba(31, 78, 121, 0.12);
+  }
+
+  .nt-item--clickeable:hover .nt-item__abrir {
+    color: var(--color-primario);
+  }
 }
 
 /* Sin leer: fondo celeste y una franja a la izquierda. No depende sólo del
@@ -203,13 +203,92 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* El ::after estira el botón sobre todo el aviso: el click funciona en
-   cualquier parte sin duplicar controles (igual que las tarjetas de cargas). */
+/* La flechita es el control. El ::after la estira sobre todo el
+   aviso: el click funciona en cualquier parte sin duplicar controles (igual
+   que las tarjetas de cargas). */
 .nt-item__abrir {
-  min-height: 44px;
-  padding: 9px 16px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radio-chico);
+  background: transparent;
+  color: var(--color-texto-suave);
+  cursor: pointer;
+}
+
+.nt-item__abrir:focus-visible {
+  outline: 3px solid var(--color-primario);
+  outline-offset: 2px;
+}
+
+
+/* "Pendientes de asignación": arriba de todo, sólo para el administrador.
+   Es una tarjeta como los avisos, pero destacada: lo único que espera una
+   respuesta suya. */
+.nt-destacadas {
+  margin-bottom: 28px;
+}
+
+.nt-item--pendientes {
+  border-color: var(--color-primario);
+  background: var(--color-primario-claro);
+  color: inherit;
+  text-decoration: none;
+}
+
+.nt-item--pendientes .nt-item__icono {
+  background: var(--color-fondo);
+  color: var(--color-primario);
+}
+
+.nt-item--pendientes .nt-item__texto {
+  display: block;
+}
+
+.nt-contador {
+  min-width: 24px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-primario);
+  color: #fff;
   font-size: var(--texto-ayuda);
-  white-space: nowrap;
+  text-align: center;
+  text-transform: none;
+}
+
+/* El número de pendientes y la flecha, juntos a la derecha. */
+.nt-item__fin {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nt-item__flecha {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  color: var(--color-primario);
+}
+
+/* "Mostrar más", al final de la lista. */
+.nt-mas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.nt-mas__error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--color-peligro-oscuro);
+  font-weight: 600;
 }
 
 .nt-item__abrir::after {
@@ -224,13 +303,14 @@
     padding: 20px 16px;
   }
 
-  /* En angosto el botón baja debajo del texto y ocupa el ancho. */
+  /* En angosto, la flechita sigue a la derecha, más angosta. */
   .nt-item {
-    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px;
+    padding: 14px;
   }
 
-  .nt-item__abrir {
-    grid-column: 1 / -1;
-    width: 100%;
+  .nt-item__abrir,
+  .nt-item__flecha {
+    width: 28px;
   }
 }

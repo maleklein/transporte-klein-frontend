@@ -4,20 +4,21 @@
 
 .mt-titulo {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
 }
 
 /* --------------------------------------------------------------------------
-   Selector de rango: dos fechas + "Aplicar". Mismo tratamiento que la barra
-   de filtros del listado de cargas (`.cg-filtros`).
+   Período: un solo campo con el calendario de rango (SelectorPeriodo). Mismo
+   tratamiento que la barra de filtros del listado de cargas (`.cg-filtros`).
    -------------------------------------------------------------------------- */
 .mt-filtros {
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
+  /* Un solo campo, el período: del ancho de un filtro, no de toda la caja. */
+  grid-template-columns: minmax(0, 360px);
   gap: 16px;
   align-items: end;
-  padding: 20px;
+  padding: var(--relleno-caja);
   margin-bottom: 12px;
   border: 2px solid var(--color-borde-suave);
   border-radius: var(--radio);
@@ -33,27 +34,10 @@
   margin-bottom: 8px;
 }
 
-.mt-aplicar {
-  white-space: nowrap;
-}
-
 @media (max-width: 720px) {
   .mt-filtros {
     grid-template-columns: 1fr;
   }
-
-  .mt-aplicar {
-    width: 100%;
-  }
-}
-
-.mt-error-validacion {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 16px;
-  color: var(--color-peligro);
-  font-weight: 600;
 }
 
 .mt-periodo {
@@ -72,21 +56,19 @@
   font-size: var(--texto-base);
 }
 
-.mt-aviso-error {
-  display: flex;
+/* El aviso de error (`.ds-aviso`) lleva el botón Reintentar al lado del texto. */
+.ds-aviso.mt-aviso-error {
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 14px 16px;
-  margin-bottom: 16px;
-  border: 2px solid var(--color-peligro);
-  border-radius: var(--radio-chico);
-  background: var(--color-peligro-claro);
-  color: var(--color-peligro-oscuro);
-  font-weight: 600;
 }
 
+/* Ícono y texto van juntos: el aviso centra el grupo con el botón, y dentro
+   del grupo el ícono queda en el primer renglón. */
 .mt-aviso-error__texto {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   flex: 1;
   min-width: 200px;
 }
@@ -102,7 +84,7 @@
 }
 
 .mt-tarjeta {
-  padding: 18px 20px;
+  padding: var(--relleno-tarjeta);
   border: 2px solid var(--color-borde-suave);
   border-radius: var(--radio);
   background: var(--color-fondo);
@@ -146,7 +128,7 @@
 }
 
 .mt-grafico-card {
-  padding: 18px 20px;
+  padding: var(--relleno-tarjeta);
   border: 2px solid var(--color-borde-suave);
   border-radius: var(--radio);
   background: var(--color-fondo);
@@ -158,3 +140,4 @@
   font-weight: 700;
   color: var(--color-texto);
 }
+

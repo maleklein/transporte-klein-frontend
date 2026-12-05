@@ -1,13 +1,27 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import AvisoExito from '../components/AvisoExito';
+import { useAvisoSalirSinGuardar } from '../components/AvisoSalirSinGuardar';
 import BarraSuperior from '../components/BarraSuperior';
+import MigasDePan from '../components/MigasDePan';
 import Campo from '../components/Campo';
 import ModalConfirmacion from '../components/ModalConfirmacion';
-import { IconoAjustes, IconoAlerta, IconoCheck, IconoGuardar, IconoReintentar } from '../components/Iconos';
+import {
+  IconoAjustes,
+  IconoAlerta,
+  IconoGuardar,
+  IconoInfo,
+  IconoReintentar,
+} from '../components/Iconos';
 import { actualizarParametros, obtenerParametros } from '../api/parametros';
 import { ErrorDeValidacion } from '../api/cargas';
 import { ErrorDeApi } from '../api/usuarios';
 import { evitarFoco } from '../utils/formulario';
 import { PARAMETROS_COSTO, formatearFechaHora, formatearPesos } from '../utils/carga';
+import { destinoVolver } from '../utils/volver';
+import { useAvisoSinConexion } from '../components/contextoConexion';
+import { esErrorDeConexion, textoSinConexion } from '../utils/conexion';
+import './DetalleCarga.css';
 import './AltaUsuario.css';
 import './ParametrosOperativos.css';
 
@@ -58,6 +72,9 @@ function aValoresDeFormulario(parametros) {
  * @returns {JSX.Element}
  */
 export default function ParametrosOperativos() {
+  // Desde dónde se llegó, para las migas y la flecha del celular (desde la
+  // barra superior no hay a dónde volver).
+  const destino = destinoVolver(useLocation(), null);
   // Los vigentes, tal cual los devolvió el backend.
   const [parametros, setParametros] = useState([]);
   // Lo que está escrito en los inputs.
@@ -73,6 +90,7 @@ export default function ParametrosOperativos() {
   const [guardando, setGuardando] = useState(false);
   const [errorGuardado, setErrorGuardado] = useState('');
   const [mensajeExito, setMensajeExito] = useState('');
+  const avisarSiFaltaConexion = useAvisoSinConexion();
 
   useEffect(() => {
     let vigente = true;
@@ -87,6 +105,7 @@ export default function ParametrosOperativos() {
       })
       .catch((error) => {
         if (!vigente) return;
+        if (avisarSiFaltaConexion(error)) return;
         setMensajeError(
           error instanceof ErrorDeApi ? error.message : 'No se pudieron cargar los parámetros. Intentá de nuevo.',
         );
@@ -96,7 +115,7 @@ export default function ParametrosOperativos() {
     return () => {
       vigente = false;
     };
-  }, [intentoRecarga]);
+  }, [intentoRecarga, avisarSiFaltaConexion]);
 
   const vigentePorClave = Object.fromEntries(parametros.map((parametro) => [parametro.clave, parametro]));
 
@@ -106,6 +125,9 @@ export default function ParametrosOperativos() {
     ({ clave }) => vigentePorClave[clave] && Number(valores[clave]) !== vigentePorClave[clave].valor,
   );
   const hayCambios = cambios.length > 0;
+  // Con valores escritos y sin guardar, salir pide confirmación. Guardar no
+  // navega: al guardar, los vigentes pasan a ser los escritos y deja de haber cambios.
+  const { modal: modalSalir } = useAvisoSalirSinGuardar(hayCambios);
 
   /** Actualiza un input y borra su error y el aviso de guardado anterior. */
   const alCambiar = (clave) => (evento) => {
@@ -158,7 +180,11 @@ export default function ParametrosOperativos() {
         setModalAbierto(false);
       } else {
         setErrorGuardado(
-          error instanceof ErrorDeApi ? error.message : 'No se pudieron guardar los parámetros. Intentá de nuevo.',
+          esErrorDeConexion(error)
+            ? textoSinConexion('Los parámetros no se guardaron')
+            : error instanceof ErrorDeApi
+              ? error.message
+              : 'No se pudieron guardar los parámetros. Intentá de nuevo.',
         );
       }
     } finally {
@@ -168,9 +194,11 @@ export default function ParametrosOperativos() {
 
   return (
     <>
-      <BarraSuperior />
+      <BarraSuperior volver={destino} />
 
       <main className="au-contenido">
+        <MigasDePan volver={destino} actual="Parámetros" />
+
         <h1 className="au-titulo">
           <IconoAjustes width={26} height={26} />
           Parámetros operativos
@@ -188,9 +216,11 @@ export default function ParametrosOperativos() {
         {estadoPantalla === 'cargando' && <p className="pm-mensaje">Cargando parámetros...</p>}
 
         {estadoPantalla === 'error' && (
-          <div className="au-aviso au-aviso--error pm-error-carga" role="alert">
-            <IconoAlerta width={22} height={22} />
-            <span>{mensajeError}</span>
+          <div className="ds-aviso ds-aviso--error pm-error-carga" role="alert">
+            <span className="pm-error-carga__texto">
+              <IconoAlerta width={22} height={22} />
+              <span>{mensajeError}</span>
+            </span>
             <button
               type="button"
               className="ds-boton ds-boton--secundario"
@@ -207,10 +237,7 @@ export default function ParametrosOperativos() {
           <form onSubmit={alEnviar} noValidate className="au-formulario">
             <div className="au-body">
               {mensajeExito && (
-                <div className="au-aviso au-aviso--exito" role="status">
-                  <IconoCheck />
-                  {mensajeExito}
-                </div>
+                <AvisoExito alCerrar={() => setMensajeExito('')}>{mensajeExito}</AvisoExito>
               )}
 
               {PARAMETROS_COSTO.map(({ clave, etiqueta }) => {
@@ -240,22 +267,16 @@ export default function ParametrosOperativos() {
                 );
               })}
 
-              <p className="pm-nota">
-                Cambiar un valor no recalcula las cargas que ya tienen su estimación: cada una conserva la
-                cuenta del momento en que se hizo.
+              <p className="ds-aviso ds-aviso--info pm-nota">
+                <IconoInfo width={20} height={20} />
+                <span>
+                  Cambiar un valor no recalcula las cargas que ya tienen su estimación: cada una conserva la
+                  cuenta del momento en que se hizo.
+                </span>
               </p>
             </div>
 
             <div className="au-footer">
-              <button
-                type="button"
-                className="ds-boton ds-boton--cancelar"
-                onClick={descartar}
-                onMouseDown={evitarFoco}
-                disabled={!hayCambios || guardando}
-              >
-                Descartar cambios
-              </button>
               <button
                 type="submit"
                 className="ds-boton ds-boton--confirmar"
@@ -264,6 +285,15 @@ export default function ParametrosOperativos() {
               >
                 <IconoGuardar />
                 Guardar
+              </button>
+              <button
+                type="button"
+                className="ds-boton ds-boton--cancelar"
+                onClick={descartar}
+                onMouseDown={evitarFoco}
+                disabled={!hayCambios || guardando}
+              >
+                Descartar cambios
               </button>
             </div>
           </form>
@@ -289,6 +319,7 @@ export default function ParametrosOperativos() {
             ))}
           </ul>
         </ModalConfirmacion>
+        {modalSalir}
       </main>
     </>
   );

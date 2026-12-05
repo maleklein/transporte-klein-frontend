@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { crearUsuario, ErrorDeApi } from '../api/usuarios';
 import {
   IconoAlerta,
   IconoCamion,
   IconoCerrar,
-  IconoCheck,
   IconoGuardar,
   IconoUsuarioMas,
 } from '../components/Iconos';
+import { useAvisoSalirSinGuardar } from '../components/AvisoSalirSinGuardar';
 import BarraSuperior from '../components/BarraSuperior';
+import MigasDePan from '../components/MigasDePan';
 import Campo from '../components/Campo';
-import { evitarFoco } from '../utils/formulario';
-import { validarNombreApellido } from '../utils/validarNombreApellido';
+import CampoDni from '../components/CampoDni';
+import ComboBox from '../components/ComboBox';
+import { evitarFoco, valoresCambiaron } from '../utils/formulario';
+import { destinoVolver } from '../utils/volver';
+import { aplicarMayusculaInicial, validarNombreApellido } from '../utils/validarNombreApellido';
 import {
   validarCapacidadKg,
   validarDni,
@@ -21,6 +25,9 @@ import {
   validarTipoVehiculo,
   validarUbicacion,
 } from '../utils/validarUsuario';
+import AvisoSinConexion from '../components/AvisoSinConexion';
+import { avisoSinConexion, esErrorDeConexion } from '../utils/conexion';
+import './DetalleCarga.css';
 import './AltaUsuario.css';
 
 /**
@@ -125,32 +132,42 @@ function armarPayload(valores) {
   return payload;
 }
 
+/** Campos que se escriben con mayúscula inicial en cada palabra. */
+const CAMPOS_CON_MAYUSCULA = ['nombre', 'apellido'];
+
 /**
  * Pantalla de alta de usuarios, en la ruta /usuarios/nuevo.
- * Muestra el formulario, valida los datos, los envía al backend y,
- * al cancelar o al registrar con éxito, navega de vuelta a /usuarios.
+ * Muestra el formulario, valida los datos y los envía al backend. Al cancelar
+ * vuelve al listado como estaba; al registrar, va directo al listado sin
+ * filtros (para que se vea el usuario nuevo), con la fila resaltada y el aviso
+ * de éxito arriba. El aviso se muestra una sola vez, en el listado: antes
+ * aparecía también en el formulario, que quedaba quieto 1,8 segundos.
  *
  * @returns {JSX.Element}
  */
 export default function AltaUsuario() {
   const navigate = useNavigate();
+  const location = useLocation();
+  // A dónde vuelve: a Gestión de Usuarios con la búsqueda y los filtros que
+  // tenía. Con la URL directa, al listado sin filtros.
+  const volver = destinoVolver(location, { ruta: '/usuarios', texto: 'Volver a Usuarios' });
 
   // Estado del formulario: valores cargados, campos ya tocados por el usuario,
-  // errores devueltos por el backend, mensajes generales y de éxito, y si ya
+  // errores devueltos por el backend, mensajes generales, y si ya
   // se intentó enviar o hay un envío en curso.
   const [valores, setValores] = useState(VALORES_INICIALES);
+  // Si se escribió algo, salir sin registrar pide confirmación.
+  const { permitirSalida, modal: modalSalir } = useAvisoSalirSinGuardar(valoresCambiaron(valores, VALORES_INICIALES));
   const [tocados, setTocados] = useState({});
   const [erroresBackend, setErroresBackend] = useState({});
   const [errorGeneral, setErrorGeneral] = useState('');
-  const [mensajeExito, setMensajeExito] = useState('');
+  // Falta de conexión al guardar: se avisa al lado de los botones.
+  const [avisoConexion, setAvisoConexion] = useState(null);
   const [intentoEnviar, setIntentoEnviar] = useState(false);
   const [enviando, setEnviando] = useState(false);
 
-  // refPrimerCampo: input de "Nombre", para ponerle el foco al entrar a la pantalla.
-  // refTemporizador: guarda el setTimeout que navega a /usuarios tras el éxito,
-  // para poder cancelarlo si la pantalla se desmonta antes de tiempo.
+  // Input de "Nombre", para ponerle el foco al entrar a la pantalla.
   const refPrimerCampo = useRef(null);
-  const refTemporizador = useRef(null);
 
   // Se recalculan en cada render: qué campos tienen error ahora mismo,
   // y si el formulario está en condiciones de enviarse.
@@ -177,16 +194,12 @@ export default function AltaUsuario() {
     return () => clearTimeout(foco);
   }, []);
 
-  // Si el usuario sale de la pantalla antes de que se cumpla el temporizador
-  // de éxito, lo cancela para no navegar sobre una pantalla ya desmontada.
-  useEffect(() => () => clearTimeout(refTemporizador.current), []);
-
   /**
    * Cancela el alta y vuelve al listado de usuarios, sin registrar nada.
    *
    * @returns {void}
    */
-  const cancelar = () => navigate('/usuarios');
+  const cancelar = () => navigate(volver.ruta, { state: volver.estado ?? null });
 
   /**
    * Maneja el cambio en un campo del formulario: actualiza su valor y,
@@ -197,7 +210,11 @@ export default function AltaUsuario() {
    * @returns {function(evento: Event): void}
    */
   const alCambiar = (campo) => (evento) => {
-    const { value } = evento.target;
+    // Nombre y apellido muestran la mayúscula inicial desde la primera letra,
+    // tal como los va a guardar el backend.
+    const value = CAMPOS_CON_MAYUSCULA.includes(campo)
+      ? aplicarMayusculaInicial(evento.target)
+      : evento.target.value;
 
     setValores((previos) => {
       const siguientes = { ...previos, [campo]: value };
@@ -221,6 +238,7 @@ export default function AltaUsuario() {
     });
 
     setErrorGeneral('');
+    setAvisoConexion(null);
   };
 
   /**
@@ -236,13 +254,14 @@ export default function AltaUsuario() {
 
   /**
    * Maneja el envío del formulario: valida, registra el usuario contra el
-   * backend y, si sale bien, muestra el mensaje de éxito y vuelve al
-   * listado de usuarios. Si falla, muestra el error correspondiente.
+   * backend y, si sale bien, vuelve al listado con el usuario nuevo. Si
+   * falla, muestra el error correspondiente.
    */
   const alEnviar = async (evento) => {
     evento.preventDefault();
     setIntentoEnviar(true);
     setErrorGeneral('');
+    setAvisoConexion(null);
 
     if (!formularioValido) {
       // Lleva el foco al primer campo con problema.
@@ -256,14 +275,11 @@ export default function AltaUsuario() {
     try {
       const usuarioCreado = await crearUsuario(armarPayload(valores));
 
-      setMensajeExito(
-        `El usuario ${usuarioCreado.nombre} ${usuarioCreado.apellido} se registró correctamente.`,
-      );
-
-      // Se deja ver el mensaje de éxito antes de volver a la lista de usuarios.
-      refTemporizador.current = setTimeout(() => {
-        navigate('/usuarios', { state: { usuarioCreado } });
-      }, 1800);
+      // `replace`: el formulario sale del historial, así "atrás" desde el
+      // listado no vuelve a un formulario ya enviado. Sin filtros, para que el
+      // usuario nuevo se vea; el listado resalta su fila y muestra el aviso.
+      permitirSalida();
+      navigate('/usuarios', { replace: true, state: { ...(volver.estado ?? {}), usuarioCreado } });
     } catch (error) {
       const esDeApi = error instanceof ErrorDeApi;
       const mensaje = esDeApi
@@ -275,6 +291,8 @@ export default function AltaUsuario() {
         setErroresBackend({ [error.campo]: mensaje });
         setTocados((previos) => ({ ...previos, [error.campo]: true }));
         document.getElementById(`nu-${error.campo}`)?.focus();
+      } else if (esErrorDeConexion(error)) {
+        setAvisoConexion(avisoSinConexion('El usuario no se registró', { formulario: true }));
       } else {
         setErrorGeneral(mensaje);
       }
@@ -288,9 +306,11 @@ export default function AltaUsuario() {
 
   return (
     <>
-      <BarraSuperior />
+      <BarraSuperior volver={volver} />
 
       <main className="au-contenido">
+        <MigasDePan volver={volver} actual="Nuevo usuario" />
+
         <h1 className="au-titulo">
           <IconoUsuarioMas width={26} height={26} />
           Nuevo Usuario
@@ -298,16 +318,8 @@ export default function AltaUsuario() {
 
         <form onSubmit={alEnviar} noValidate className="au-formulario">
           <div className="au-body">
-            {/* Mensajes de estado, arriba del formulario */}
-            {mensajeExito && (
-              <div className="au-aviso au-aviso--exito" role="status">
-                <IconoCheck />
-                {mensajeExito}
-              </div>
-            )}
-
             {errorGeneral && (
-              <div className="au-aviso au-aviso--error" role="alert">
+              <div className="ds-aviso ds-aviso--error" role="alert">
                 <IconoAlerta width={22} height={22} />
                 {errorGeneral}
               </div>
@@ -340,20 +352,18 @@ export default function AltaUsuario() {
             </div>
 
             <div className="ds-fila-2">
-              <Campo
+              <CampoDni
                 id="nu-dni"
                 etiqueta="DNI"
                 error={errorDe('dni')}
-                type="text"
-                inputMode="numeric"
-                placeholder="Ej: 27845112"
+                placeholder="Ej: 27.845.112"
                 value={valores.dni}
-                onChange={alCambiar('dni')}
+                onCambio={(dni) => alCambiar('dni')({ target: { value: dni } })}
                 onBlur={alSalirDelCampo('dni')}
               />
               <Campo
                 id="nu-email"
-                etiqueta="Email"
+                etiqueta="Correo electrónico"
                 error={errorDe('email')}
                 type="email"
                 placeholder="Ej: carlos.gauto@mail.com"
@@ -376,23 +386,24 @@ export default function AltaUsuario() {
               autoComplete="new-password"
             />
 
-            {/* El select de rol usa el render-prop de Campo (children) en vez de
-              un <input> normal, para reutilizar el mismo label + manejo de error. */}
+            {/* El desplegable de rol usa el render-prop de Campo (children) en vez
+              de un <input> normal, para reutilizar el mismo label + manejo de error. */}
             <Campo id="nu-rol" etiqueta="Rol" error={errorDe('rol')}>
               {({ id, idError, tieneError }) => (
-                <select
+                <ComboBox
                   id={id}
-                  className={`ds-campo__input${tieneError ? ' ds-campo__input--error' : ''}`}
-                  aria-invalid={tieneError}
-                  aria-describedby={tieneError ? idError : undefined}
-                  value={valores.rol}
-                  onChange={alCambiar('rol')}
-                  onBlur={alSalirDelCampo('rol')}
-                >
-                  <option value="">Seleccionar rol...</option>
-                  <option value="administrador">Administrador</option>
-                  <option value="camionero">Camionero</option>
-                </select>
+                  buscable={false}
+                  opciones={[
+                    { valor: 'administrador', etiqueta: 'Administrador' },
+                    { valor: 'camionero', etiqueta: 'Camionero' },
+                  ]}
+                  valor={valores.rol}
+                  alElegir={(valor) => alCambiar('rol')({ target: { value: valor } })}
+                  alSalir={alSalirDelCampo('rol')}
+                  marcador="Seleccionar rol..."
+                  tieneError={tieneError}
+                  idError={idError}
+                />
               )}
             </Campo>
 
@@ -450,6 +461,16 @@ export default function AltaUsuario() {
             de registrar no haría nada.
           */}
           <div className="au-footer">
+            <AvisoSinConexion aviso={avisoConexion} />
+            <button
+              type="submit"
+              className="ds-boton ds-boton--confirmar"
+              onMouseDown={evitarFoco}
+              disabled={enviando}
+            >
+              <IconoGuardar />
+              {enviando ? 'Registrando...' : 'Registrar Usuario'}
+            </button>
             <button
               type="button"
               className="ds-boton ds-boton--cancelar"
@@ -460,17 +481,9 @@ export default function AltaUsuario() {
               <IconoCerrar />
               Cancelar
             </button>
-            <button
-              type="submit"
-              className="ds-boton ds-boton--confirmar"
-              onMouseDown={evitarFoco}
-              disabled={enviando || Boolean(mensajeExito)}
-            >
-              <IconoGuardar />
-              {enviando ? 'Registrando...' : 'Registrar Usuario'}
-            </button>
           </div>
         </form>
+        {modalSalir}
       </main>
     </>
   );

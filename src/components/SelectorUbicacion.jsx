@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import Campo from './Campo';
 import ComboBox from './ComboBox';
+import CampoDireccion from './CampoDireccion';
 import { listarLocalidades, listarProvincias } from '../api/geografia';
+import { LARGOS_MAXIMOS } from '../utils/validarCarga';
+import { useAvisoSinConexion } from './contextoConexion';
 import './SelectorUbicacion.css';
 
 /**
@@ -15,6 +18,11 @@ import './SelectorUbicacion.css';
  * Trabaja sobre dos campos del formulario, `<nombre>_provincia` y `<nombre>_id`.
  * El segundo es el que se manda; el primero existe sólo para encadenar los
  * selectores y por eso el backend nunca devuelve errores para él.
+ *
+ * Debajo va la dirección (`direccion_<nombre>`), opcional: a veces el lugar es
+ * un campo y no tiene calle ni número. Sugiere calles de georef para la
+ * localidad elegida (`CampoDireccion`), pero acepta cualquier texto: georef no
+ * tiene los caminos rurales, y si no responde el campo sigue andando.
  *
  * Los dos campos son `ComboBox`: se escribe para filtrar y se elige de la
  * lista. Empezaron siendo `<select>` nativos, pero con 642 localidades en
@@ -46,6 +54,7 @@ export default function SelectorUbicacion({
 }) {
   const campoProvincia = `${nombre}_provincia`;
   const campoLocalidad = `${nombre}_id`;
+  const campoDireccion = `direccion_${nombre}`;
   const idProvinciaElegida = valores[campoProvincia];
 
   const [provincias, setProvincias] = useState([]);
@@ -53,6 +62,8 @@ export default function SelectorUbicacion({
   // 'cargando' | 'ok' | 'error'
   const [estadoProvincias, setEstadoProvincias] = useState('cargando');
   const [estadoLocalidades, setEstadoLocalidades] = useState('ok');
+
+  const avisarSiFaltaConexion = useAvisoSinConexion();
 
   // Las provincias no cambian nunca: se piden una sola vez y el módulo de API
   // las cachea, así que montar origen y destino juntos dispara un solo pedido.
@@ -67,14 +78,18 @@ export default function SelectorUbicacion({
         setProvincias(datos);
         setEstadoProvincias('ok');
       })
-      .catch(() => {
-        if (vigente) setEstadoProvincias('error');
+      .catch((error) => {
+        if (!vigente) return;
+        // Se piden al abrir el formulario, antes de que se escriba nada: sin
+        // conexión, la pantalla entera pasa a la de "Sin conexión".
+        if (avisarSiFaltaConexion(error)) return;
+        setEstadoProvincias('error');
       });
 
     return () => {
       vigente = false;
     };
-  }, []);
+  }, [avisarSiFaltaConexion]);
 
   // Localidades de la provincia elegida. Se vuelve a pedir en cada cambio, pero
   // la capa de API cachea por provincia: ir y volver entre dos no pega de nuevo.
@@ -156,7 +171,7 @@ export default function SelectorUbicacion({
    */
   const textoMarcadorProvincia = () => {
     if (estadoProvincias === 'cargando') return 'Cargando provincias...';
-    if (estadoProvincias === 'error') return 'No se pudieron cargar las provincias';
+    if (estadoProvincias === 'error') return 'No se pudieron cargar';
     return 'Buscá o elegí la provincia';
   };
 
@@ -164,6 +179,10 @@ export default function SelectorUbicacion({
    * Texto que muestra el campo de localidad cuando todavía no hay nada
    * elegido. Cambia según el estado porque es lo que le explica al usuario por
    * qué la lista está vacía.
+   *
+   * Los textos son cortos a propósito: el formulario tiene dos campos por fila
+   * y uno más largo se cortaba ("Elegí primero la provincia de origen"). De qué
+   * provincia se trata ya lo dice el rótulo del campo.
    *
    * El campo NO se deshabilita mientras no haya provincia: un control
    * deshabilitado no recibe foco, y la pantalla enfoca el primer campo con
@@ -173,9 +192,9 @@ export default function SelectorUbicacion({
    * @returns {string}
    */
   const textoMarcadorLocalidad = () => {
-    if (!idProvinciaElegida) return `Elegí primero la provincia de ${etiqueta.toLowerCase()}`;
+    if (!idProvinciaElegida) return 'Primero elegí la provincia';
     if (estadoLocalidades === 'cargando') return 'Cargando localidades...';
-    if (estadoLocalidades === 'error') return 'No se pudieron cargar las localidades';
+    if (estadoLocalidades === 'error') return 'No se pudieron cargar';
     return 'Buscá o elegí la localidad';
   };
 
@@ -256,6 +275,27 @@ export default function SelectorUbicacion({
           )}
         </Campo>
       </div>
+
+      <Campo
+        id={`${prefijo}-${campoDireccion}`}
+        etiqueta={`Dirección de ${etiqueta.toLowerCase()}`}
+        obligatorio={false}
+        error={errorDe(campoDireccion)}
+      >
+        {({ id, idError, tieneError }) => (
+          <CampoDireccion
+            id={id}
+            idError={idError}
+            tieneError={tieneError}
+            valor={valores[campoDireccion]}
+            idLocalidad={valores[campoLocalidad]}
+            alCambiar={(texto) => alCambiarCampos({ [campoDireccion]: texto })}
+            alSalir={alSalirDelCampo?.(campoDireccion)}
+            maxLength={LARGOS_MAXIMOS[campoDireccion]}
+            marcador="Ej: Av. Pellegrini 1200"
+          />
+        )}
+      </Campo>
     </fieldset>
   );
 }

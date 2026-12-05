@@ -1,0 +1,13 @@
+/* Ocupa todo el renglón del pie, arriba de los botones. */
+.asc-aviso {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.asc-aviso strong {
+  display: block;
+}
+
+.asc-aviso__detalle {
+  font-weight: 400;
+}

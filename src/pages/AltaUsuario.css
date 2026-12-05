@@ -1,12 +1,12 @@
 .au-contenido {
-  max-width: 660px;
+  max-width: var(--ancho-angosto);
   margin: 0 auto;
-  padding: 28px;
+  padding: var(--margen-pagina);
 }
 
 .au-titulo {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   font-size: var(--texto-titulo);
   font-weight: 700;
@@ -21,32 +21,7 @@
 }
 
 .au-body {
-  padding: 24px 26px 8px;
-}
-
-/* --- Mensajes de estado arriba del formulario --- */
-.au-aviso {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: var(--radio-chico);
-  font-size: var(--texto-base);
-  font-weight: 600;
-  margin-bottom: 20px;
-  border: 2px solid transparent;
-}
-
-.au-aviso--exito {
-  background: var(--color-confirmar-claro);
-  color: var(--color-confirmar-oscuro);
-  border-color: var(--color-confirmar);
-}
-
-.au-aviso--error {
-  background: var(--color-peligro-claro);
-  color: var(--color-peligro-oscuro);
-  border-color: var(--color-peligro);
+  padding: 24px var(--relleno-form-x) 8px;
 }
 
 /* --- Bloque diferenciado para datos de camionero --- */
@@ -60,7 +35,7 @@
 
 .au-bloque-camionero__titulo {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   font-size: var(--texto-label);
   font-weight: 700;
@@ -69,18 +44,20 @@
 }
 
 /* --- Pie con las acciones --- */
+/* Pie del formulario: botones a la izquierda, alineados con los campos, y la
+   acción principal primero (ver "Dónde van los botones" en index.css). */
 .au-footer {
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 18px 26px 24px;
+  padding: 18px var(--relleno-form-x) 24px;
   border-top: 2px solid var(--color-fondo-alt);
 }
 
 @media (max-width: 620px) {
   .au-footer {
-    flex-direction: column-reverse;
+    flex-direction: column;
   }
   .au-footer .ds-boton {
     width: 100%;

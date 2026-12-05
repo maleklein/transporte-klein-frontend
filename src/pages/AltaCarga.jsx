@@ -1,47 +1,61 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { crearCarga, ErrorDeValidacion } from '../api/cargas';
 import { ErrorDeApi } from '../api/usuarios';
-import {
-  IconoAlerta,
-  IconoCajaMas,
-  IconoCerrar,
-  IconoCheck,
-  IconoGuardar,
-} from '../components/Iconos';
+import { IconoAlerta, IconoCajaMas, IconoCerrar, IconoGuardar } from '../components/Iconos';
+import { useAvisoSalirSinGuardar } from '../components/AvisoSalirSinGuardar';
 import BarraSuperior from '../components/BarraSuperior';
+import MigasDePan from '../components/MigasDePan';
 import Campo from '../components/Campo';
+import CampoFecha from '../components/CampoFecha';
 import SelectorUbicacion from '../components/SelectorUbicacion';
-import { evitarFoco } from '../utils/formulario';
+import { evitarFoco, valoresCambiaron } from '../utils/formulario';
 import { formatearKm } from '../utils/carga';
-import { VALORES_INICIALES, LARGOS_MAXIMOS, validar, armarPayload } from '../utils/validarCarga';
+import { destinoVolver, volverA } from '../utils/volver';
+import {
+  VALORES_INICIALES,
+  LARGOS_MAXIMOS,
+  validar,
+  armarPayload,
+  hoyEnArgentina,
+} from '../utils/validarCarga';
+import AvisoSinConexion from '../components/AvisoSinConexion';
+import { avisoSinConexion, esErrorDeConexion } from '../utils/conexion';
+import './DetalleCarga.css';
 import './AltaCarga.css';
 
 /**
  * Pantalla de alta de cargas (HU 2.1 + 2.1.1), en la ruta /cargas/nueva.
  * La carga se guarda siempre en estado "disponible".
  *
+ * Al registrarla lleva al detalle de la carga nueva, con el mensaje de éxito
+ * arriba. Antes se quedaba acá con el formulario lleno y un botón "Cargar
+ * otra", y no quedaba claro si la carga ya estaba guardada.
+ *
  * @returns {JSX.Element}
  */
 export default function AltaCarga() {
   const navigate = useNavigate();
+  const location = useLocation();
+  // A dónde vuelve: a Gestión de Cargas (con los filtros que tenía) o al
+  // inicio, según desde dónde se entró. Con la URL directa, a Cargas.
+  const volver = destinoVolver(location, { ruta: '/cargas', texto: 'Volver a Cargas' });
 
   // Estado del formulario: valores cargados, campos ya tocados por el usuario,
-  // errores devueltos por el backend, mensajes generales y de éxito, y si ya
-  // se intentó enviar o hay un envío en curso.
+  // errores devueltos por el backend, el mensaje general, y si ya se intentó
+  // enviar o hay un envío en curso.
   const [valores, setValores] = useState(VALORES_INICIALES);
+  // Si se escribió algo, salir sin registrar pide confirmación.
+  const { permitirSalida, modal: modalSalir } = useAvisoSalirSinGuardar(valoresCambiaron(valores, VALORES_INICIALES));
   const [tocados, setTocados] = useState({});
   const [erroresBackend, setErroresBackend] = useState({});
   const [errorGeneral, setErrorGeneral] = useState('');
-  const [mensajeExito, setMensajeExito] = useState('');
-  // id de la carga recién creada si su distancia quedó sin calcular (HU 9),
-  // para ofrecer ir a su detalle a reintentarlo. null si no hay nada pendiente.
-  const [idCalculoPendiente, setIdCalculoPendiente] = useState(null);
+  // Falta de conexión al guardar: se avisa al lado de los botones.
+  const [avisoConexion, setAvisoConexion] = useState(null);
   const [intentoEnviar, setIntentoEnviar] = useState(false);
   const [enviando, setEnviando] = useState(false);
 
-  // refPrimerCampo: input de "Origen", para ponerle el foco al entrar a la
-  // pantalla y para volver a enfocarlo después de cargar otra carga.
+  // refPrimerCampo: input de "Origen", para ponerle el foco al entrar a la pantalla.
   const refPrimerCampo = useRef(null);
 
   // Se recalculan en cada render: qué campos tienen error ahora mismo,
@@ -68,27 +82,13 @@ export default function AltaCarga() {
   }, []);
 
   /**
-   * Cancela el alta y vuelve a la pantalla anterior, sin registrar nada.
+   * Cancela el alta y vuelve a la pantalla desde la que se entró (Gestión de
+   * Cargas con sus filtros, o el inicio), sin registrar nada. Es el mismo
+   * destino que la miga anterior de arriba.
    *
    * @returns {void}
    */
-  const cancelar = () => navigate(-1);
-
-  /**
-   * Deja el formulario listo para cargar otra carga, conservando el mensaje
-   * de éxito de la anterior.
-   *
-   * @returns {void}
-   */
-  const cargarOtra = () => {
-    setValores(VALORES_INICIALES);
-    setTocados({});
-    setErroresBackend({});
-    setIntentoEnviar(false);
-    setMensajeExito('');
-    setIdCalculoPendiente(null);
-    refPrimerCampo.current?.focus();
-  };
+  const cancelar = () => navigate(volver.ruta, { state: volver.estado ?? null });
 
   /**
    * Crea el manejador `onChange` de un campo del formulario.
@@ -120,6 +120,7 @@ export default function AltaCarga() {
     });
 
     setErrorGeneral('');
+    setAvisoConexion(null);
   };
 
   const alCambiar = (campo) => (evento) => {
@@ -138,9 +139,10 @@ export default function AltaCarga() {
   };
 
   /**
-   * Maneja el submit: valida, registra la carga contra el backend y muestra
-   * el mensaje de éxito. No navega solo, porque el listado de cargas todavía
-   * no existe (llega con HU 2.5 / GIA-37).
+   * Maneja el submit: valida, registra la carga contra el backend y lleva a
+   * su detalle con el mensaje de éxito. Reemplaza esta pantalla en el
+   * historial: volver atrás desde el detalle no trae un formulario lleno con
+   * una carga que ya está guardada.
    *
    * @param {import('react').FormEvent} evento
    * @returns {Promise<void>}
@@ -149,6 +151,7 @@ export default function AltaCarga() {
     evento.preventDefault();
     setIntentoEnviar(true);
     setErrorGeneral('');
+    setAvisoConexion(null);
 
     if (!formularioValido) {
       // Lleva el foco al primer campo con problema.
@@ -161,17 +164,22 @@ export default function AltaCarga() {
 
     try {
       const cargaCreada = await crearCarga(armarPayload(valores));
-      const distanciaCalculada = cargaCreada.estado_calculo_km === 'ok';
-
-      setMensajeExito(
-        `La carga ${cargaCreada.origen} → ${cargaCreada.destino} se registró correctamente y quedó en estado "${cargaCreada.estado_actual}".` +
-          (distanciaCalculada
-            ? ` Distancia estimada: ${formatearKm(cargaCreada.kilometros_estimados)}.`
-            : ''),
-      );
       // Si el servicio de mapas no respondió, la carga igual se guardó (RN-04):
-      // se avisa aparte para que no pase desapercibido entre el mensaje de éxito.
-      setIdCalculoPendiente(distanciaCalculada ? null : cargaCreada.id_carga);
+      // el detalle muestra la distancia pendiente con el botón Reintentar.
+      const distancia =
+        cargaCreada.estado_calculo_km === 'ok'
+          ? ` Distancia estimada: ${formatearKm(cargaCreada.kilometros_estimados)}.`
+          : ' No pudimos calcular la distancia en este momento: podés reintentarlo desde acá.';
+
+      permitirSalida();
+      navigate(`/cargas/${cargaCreada.id_carga}`, {
+        replace: true,
+        state: {
+          // El "Volver" del detalle lleva a donde se había entrado al alta.
+          ...volverA(volver.ruta, volver.texto, volver.estado ?? null),
+          avisoExito: `La carga ${cargaCreada.origen} → ${cargaCreada.destino} se registró correctamente y quedó disponible.${distancia}`,
+        },
+      });
     } catch (error) {
       if (error instanceof ErrorDeValidacion) {
         // El backend devuelve los errores ya agrupados por campo.
@@ -180,6 +188,8 @@ export default function AltaCarga() {
 
         const primerCampo = Object.keys(error.errores)[0];
         document.getElementById(`nc-${primerCampo}`)?.focus();
+      } else if (esErrorDeConexion(error)) {
+        setAvisoConexion(avisoSinConexion('La carga no se registró', { formulario: true }));
       } else {
         setErrorGeneral(
           error instanceof ErrorDeApi
@@ -187,16 +197,17 @@ export default function AltaCarga() {
             : 'Ocurrió un error inesperado al registrar la carga.',
         );
       }
-    } finally {
       setEnviando(false);
     }
   };
 
   return (
     <>
-      <BarraSuperior />
+      <BarraSuperior volver={volver} />
 
       <main className="ac-contenido">
+        <MigasDePan volver={volver} actual="Nueva carga" />
+
         <h1 className="ac-titulo">
           <IconoCajaMas width={26} height={26} />
           Nueva Carga
@@ -204,34 +215,9 @@ export default function AltaCarga() {
 
         <form onSubmit={alEnviar} noValidate className="ac-formulario">
           <div className="ac-body">
-            {/* Mensajes de estado, arriba del formulario */}
-            {mensajeExito && (
-              <div className="ac-aviso ac-aviso--exito" role="status">
-                <IconoCheck />
-                {mensajeExito}
-              </div>
-            )}
-
-            {idCalculoPendiente !== null && (
-              <div className="ac-aviso ac-aviso--pendiente" role="status">
-                <IconoAlerta width={22} height={22} />
-                <span>
-                  No pudimos calcular la distancia en este momento: la carga quedó guardada con
-                  el cálculo pendiente.{' '}
-                  <button
-                    type="button"
-                    className="ac-aviso__enlace"
-                    onClick={() => navigate(`/cargas/${idCalculoPendiente}`)}
-                    onMouseDown={evitarFoco}
-                  >
-                    Reintentar desde el detalle
-                  </button>
-                </span>
-              </div>
-            )}
-
+            {/* Mensaje de error, arriba del formulario */}
             {errorGeneral && (
-              <div className="ac-aviso ac-aviso--error" role="alert">
+              <div className="ds-aviso ds-aviso--error" role="alert">
                 <IconoAlerta width={22} height={22} />
                 {errorGeneral}
               </div>
@@ -290,17 +276,30 @@ export default function AltaCarga() {
               />
             </div>
 
-            <Campo
-              id="nc-fecha"
-              etiqueta="Fecha"
-              error={errorDe('fecha')}
-              type="date"
-              value={valores.fecha}
-              onChange={alCambiar('fecha')}
-              onBlur={alSalirDelCampo('fecha')}
-            />
+            <Campo id="nc-fecha" etiqueta="Fecha de retiro" obligatorio={false} error={errorDe('fecha')}>
+              {({ id, idError, tieneError }) => (
+                <CampoFecha
+                  id={id}
+                  etiqueta="Fecha de retiro"
+                  // Opcional: el retiro a veces se acuerda después.
+                  marcador="A coordinar"
+                  quitable
+                  valor={valores.fecha}
+                  alCambiar={(fecha) => alCambiar('fecha')({ target: { value: fecha } })}
+                  alSalir={alSalirDelCampo('fecha')}
+                  min={hoyEnArgentina()}
+                  tieneError={tieneError}
+                  idError={idError}
+                />
+              )}
+            </Campo>
 
-            <Campo id="nc-observaciones" etiqueta="Observaciones" error={errorDe('observaciones')}>
+            <Campo
+              id="nc-observaciones"
+              etiqueta="Observaciones"
+              obligatorio={false}
+              error={errorDe('observaciones')}
+            >
               {({ id, idError, tieneError }) => (
                 <textarea
                   id={id}
@@ -326,6 +325,16 @@ export default function AltaCarga() {
             de registrar no haría nada.
           */}
           <div className="ac-footer">
+            <AvisoSinConexion aviso={avisoConexion} />
+            <button
+              type="submit"
+              className="ds-boton ds-boton--confirmar"
+              onMouseDown={evitarFoco}
+              disabled={enviando}
+            >
+              <IconoGuardar />
+              {enviando ? 'Registrando...' : 'Registrar Carga'}
+            </button>
             <button
               type="button"
               className="ds-boton ds-boton--cancelar"
@@ -336,30 +345,9 @@ export default function AltaCarga() {
               <IconoCerrar />
               Cancelar
             </button>
-
-            {mensajeExito ? (
-              <button
-                type="button"
-                className="ds-boton ds-boton--primario"
-                onClick={cargarOtra}
-                onMouseDown={evitarFoco}
-              >
-                <IconoCajaMas />
-                Cargar otra
-              </button>
-            ) : (
-              <button
-                type="submit"
-                className="ds-boton ds-boton--confirmar"
-                onMouseDown={evitarFoco}
-                disabled={enviando}
-              >
-                <IconoGuardar />
-                {enviando ? 'Registrando...' : 'Registrar Carga'}
-              </button>
-            )}
           </div>
         </form>
+        {modalSalir}
       </main>
     </>
   );

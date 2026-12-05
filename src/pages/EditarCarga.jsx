@@ -5,18 +5,23 @@ import { ErrorDeApi } from '../api/usuarios';
 import {
   IconoAlerta,
   IconoCerrar,
-  IconoCheck,
   IconoEditar,
   IconoFlechaAtras,
   IconoGuardar,
 } from '../components/Iconos';
+import { useAvisoSalirSinGuardar } from '../components/AvisoSalirSinGuardar';
 import BarraSuperior from '../components/BarraSuperior';
+import MigasDePan from '../components/MigasDePan';
 import Campo from '../components/Campo';
+import CampoFecha from '../components/CampoFecha';
 import SelectorUbicacion from '../components/SelectorUbicacion';
-import { evitarFoco } from '../utils/formulario';
-import { LARGOS_MAXIMOS, validar, armarPayload } from '../utils/validarCarga';
+import { evitarFoco, valoresCambiaron } from '../utils/formulario';
+import { LARGOS_MAXIMOS, validar, armarPayload, hoyEnArgentina } from '../utils/validarCarga';
 import { ESTADOS_BLOQUEADOS_EDICION } from '../utils/carga';
 import { etiquetaEstado, motivoEdicionBloqueada } from '../utils/estadosCarga';
+import { useAvisoSinConexion } from '../components/contextoConexion';
+import AvisoSinConexion from '../components/AvisoSinConexion';
+import { avisoSinConexion, esErrorDeConexion } from '../utils/conexion';
 import './AltaCarga.css';
 import './EditarCarga.css';
 
@@ -33,8 +38,10 @@ function valoresDesdeCarga(carga) {
     // precarga es directa: no hay que deducir la provincia a partir del nombre.
     origen_provincia: carga.origen_provincia_id ?? '',
     origen_id: carga.origen_id ?? '',
+    direccion_origen: carga.direccion_origen ?? '',
     destino_provincia: carga.destino_provincia_id ?? '',
     destino_id: carga.destino_id ?? '',
+    direccion_destino: carga.direccion_destino ?? '',
     tipo_carga: carga.tipo_carga ?? '',
     peso: String(carga.peso_kg ?? ''),
     fecha: carga.fecha ?? '',
@@ -49,6 +56,9 @@ function valoresDesdeCarga(carga) {
  * validación, componentes y patrón de estado que `AltaCarga.jsx` (ver
  * `utils/validarCarga.js`: `validar`, `armarPayload`, `LARGOS_MAXIMOS`). Al
  * guardar manda `PUT /cargas/:id` en vez de `POST /cargas`.
+ *
+ * Al guardar se queda en esta pantalla con el mensaje de éxito, por si al
+ * releer aparece algo más para corregir. "Volver al detalle" lleva a la carga.
  *
  * Si la carga ya está en un estado que no admite edición ('en_viaje' o
  * 'entregada') — detectado al cargarla, o devuelto como 409 al guardar si
@@ -71,17 +81,32 @@ export default function EditarCarga() {
   const [mensajeBloqueo, setMensajeBloqueo] = useState('');
 
   const [valores, setValores] = useState(null);
+  // Cómo estaba la carga al entrar: si lo escrito difiere, salir sin guardar pide confirmación.
+  const [valoresOriginales, setValoresOriginales] = useState(null);
+  const { permitirSalida, modal: modalSalir } = useAvisoSalirSinGuardar(valoresCambiaron(valores, valoresOriginales));
   const [tocados, setTocados] = useState({});
   const [erroresBackend, setErroresBackend] = useState({});
   const [errorGeneral, setErrorGeneral] = useState('');
-  const [mensajeExito, setMensajeExito] = useState('');
+  // Falta de conexión al guardar: se avisa al lado de los botones.
+  const [avisoConexion, setAvisoConexion] = useState(null);
   const [intentoEnviar, setIntentoEnviar] = useState(false);
   const [enviando, setEnviando] = useState(false);
 
-  const refPrimerCampo = useRef(null);
-  const refTemporizador = useRef(null);
+  // La fecha que tiene guardada la carga: si no se cambia, se acepta aunque
+  // ya haya pasado (ver `validar`).
+  const [fechaOriginal, setFechaOriginal] = useState('');
 
-  const erroresValidacion = valores ? validar(valores) : {};
+  const refPrimerCampo = useRef(null);
+
+  // "Cambiar la fecha de retiro" (detalle de una carga vencida) abre esta
+  // pantalla con `enfocar: 'fecha'`: se abre el calendario de la fecha en vez
+  // de poner el foco en el primer campo. El aviso no se le devuelve al detalle
+  // (`estadoOrigen`), así su botón "Editar" común sigue abriendo como siempre.
+  const enfocarFecha = location.state?.enfocar === 'fecha';
+  const { enfocar: _enfocar, ...restoEstado } = location.state ?? {};
+  const estadoOrigen = location.state ? restoEstado : null;
+
+  const erroresValidacion = valores ? validar(valores, { fechaOriginal }) : {};
   const formularioValido = Object.keys(erroresValidacion).length === 0;
 
   /**
@@ -95,6 +120,8 @@ export default function EditarCarga() {
     if (tocados[campo] || intentoEnviar) return erroresValidacion[campo];
     return undefined;
   };
+
+  const avisarSiFaltaConexion = useAvisoSinConexion();
 
   // Trae la carga al entrar (o si cambia el id en la URL).
   useEffect(() => {
@@ -110,11 +137,14 @@ export default function EditarCarga() {
           );
         } else {
           setValores(valoresDesdeCarga(datos));
+          setValoresOriginales(valoresDesdeCarga(datos));
+          setFechaOriginal(datos.fecha ?? '');
         }
         setEstadoPantalla('ok');
       })
       .catch((error) => {
         if (error?.name === 'AbortError') return;
+        if (avisarSiFaltaConexion(error)) return;
         if (error instanceof ErrorDeApi && error.estado === 404) {
           setEstadoPantalla('no-encontrada');
           return;
@@ -128,16 +158,15 @@ export default function EditarCarga() {
       });
 
     return () => controlador.abort();
-  }, [id]);
+  }, [id, avisarSiFaltaConexion]);
 
   // Foco en el primer campo apenas el formulario está listo para editarse.
   useEffect(() => {
-    if (estadoPantalla !== 'ok' || mensajeBloqueo) return;
+    if (estadoPantalla !== 'ok' || mensajeBloqueo || enfocarFecha) return;
     const foco = setTimeout(() => refPrimerCampo.current?.focus(), 60);
     return () => clearTimeout(foco);
-  }, [estadoPantalla, mensajeBloqueo]);
+  }, [estadoPantalla, mensajeBloqueo, enfocarFecha]);
 
-  useEffect(() => () => clearTimeout(refTemporizador.current), []);
 
   /**
    * Cancela la edición y vuelve al detalle de la carga, sin guardar nada.
@@ -145,7 +174,7 @@ export default function EditarCarga() {
    * @returns {void}
    */
   // El detalle recibe de vuelta el state con el que se abrió, así su botón de volver sigue llevando al mismo lugar.
-  const cancelar = () => navigate(`/cargas/${id}`, { state: location.state });
+  const cancelar = () => navigate(`/cargas/${id}`, { state: estadoOrigen });
 
   /**
    * Aplica varios campos de una sola vez y limpia sus errores del backend.
@@ -171,6 +200,7 @@ export default function EditarCarga() {
     });
 
     setErrorGeneral('');
+    setAvisoConexion(null);
   };
 
   /**
@@ -196,7 +226,10 @@ export default function EditarCarga() {
 
   /**
    * Maneja el submit: valida, guarda los cambios con `PUT /cargas/:id` y, si
-   * sale bien, muestra el mensaje de éxito y vuelve al detalle de la carga.
+   * sale bien, vuelve al detalle de la carga con el aviso de éxito arriba.
+   * Antes se quedaba en el formulario con el aviso, y parecía que no había
+   * pasado nada (corrección del profesor del 17/11, punto 7). Igual que el
+   * alta, que lleva al detalle de la carga nueva.
    * Un 409 (la carga pasó a un estado que ya no admite edición mientras se
    * completaba el formulario) bloquea el formulario en vez de dejar reintentar.
    *
@@ -207,6 +240,7 @@ export default function EditarCarga() {
     evento.preventDefault();
     setIntentoEnviar(true);
     setErrorGeneral('');
+    setAvisoConexion(null);
 
     if (!formularioValido) {
       const primerCampoConError = Object.keys(erroresValidacion)[0];
@@ -219,18 +253,24 @@ export default function EditarCarga() {
     try {
       const cargaActualizada = await editarCarga(id, armarPayload(valores));
 
-      // Si cambió la ruta y el servicio de mapas no respondió (HU 9), se avisa
-      // acá: el detalle al que se redirige ya muestra el botón Reintentar.
-      setMensajeExito(
-        `La carga ${cargaActualizada.origen} → ${cargaActualizada.destino} se actualizó correctamente.` +
-          (cargaActualizada.estado_calculo_km === 'pendiente'
-            ? ' La distancia quedó pendiente: podés reintentar el cálculo desde el detalle.'
-            : ''),
-      );
-
-      refTemporizador.current = setTimeout(() => {
-        navigate(`/cargas/${id}`, { state: location.state });
-      }, 1500);
+      // `replace`: el formulario sale del historial, así "atrás" desde el
+      // detalle no vuelve a un formulario ya guardado. El state con el que se
+      // abrió la edición se le devuelve al detalle, para que su botón de volver
+      // siga llevando al mismo lugar.
+      permitirSalida();
+      navigate(`/cargas/${id}`, {
+        replace: true,
+        state: {
+          ...estadoOrigen,
+          // Si cambió la ruta y el servicio de mapas no respondió (HU 9), se
+          // avisa: el detalle tiene el botón Reintentar.
+          avisoExito:
+            `La carga ${cargaActualizada.origen} → ${cargaActualizada.destino} se actualizó correctamente.` +
+            (cargaActualizada.estado_calculo_km === 'pendiente'
+              ? ' La distancia quedó pendiente: podés reintentar el cálculo desde acá.'
+              : ''),
+        },
+      });
     } catch (error) {
       if (error instanceof ErrorDeValidacion) {
         // El backend devuelve los errores ya agrupados por campo.
@@ -242,6 +282,9 @@ export default function EditarCarga() {
         setEnviando(false);
       } else if (error instanceof ErrorDeApi && error.estado === 409) {
         setMensajeBloqueo(error.message);
+      } else if (esErrorDeConexion(error)) {
+        setAvisoConexion(avisoSinConexion('Los cambios no se guardaron', { formulario: true }));
+        setEnviando(false);
       } else {
         setErrorGeneral(
           error instanceof ErrorDeApi
@@ -253,11 +296,18 @@ export default function EditarCarga() {
     }
   };
 
+  // A dónde vuelve: al detalle de la carga, con el `state` con el que se
+  // había abierto (así el detalle sigue sabiendo a dónde volver).
+  const volverAlDetalle = { ruta: `/cargas/${id}`, texto: 'Volver a la carga', estado: estadoOrigen, miga: `Carga #${id}` };
+
   return (
     <>
-      <BarraSuperior />
+      {/* El mismo destino que las migas: en el celular, la flecha ‹ de la barra. */}
+      <BarraSuperior volver={volverAlDetalle} />
 
       <main className="ac-contenido">
+        <MigasDePan volver={volverAlDetalle} actual="Editar carga" />
+
         <h1 className="ac-titulo">
           <IconoEditar width={26} height={26} />
           Editar Carga
@@ -266,7 +316,7 @@ export default function EditarCarga() {
         {estadoPantalla === 'cargando' && <p className="ec-mensaje">Cargando carga...</p>}
 
         {estadoPantalla === 'no-encontrada' && (
-          <div className="ac-aviso ac-aviso--error" role="alert">
+          <div className="ds-aviso ds-aviso--error" role="alert">
             <IconoAlerta width={22} height={22} />
             No encontramos la carga #{id}. Puede que se haya eliminado o que la dirección sea
             incorrecta.
@@ -274,7 +324,7 @@ export default function EditarCarga() {
         )}
 
         {estadoPantalla === 'error' && (
-          <div className="ac-aviso ac-aviso--error" role="alert">
+          <div className="ds-aviso ds-aviso--error" role="alert">
             <IconoAlerta width={22} height={22} />
             {mensajeError}
           </div>
@@ -282,7 +332,7 @@ export default function EditarCarga() {
 
         {estadoPantalla === 'ok' && mensajeBloqueo && (
           <div className="ec-bloqueo">
-            <div className="ac-aviso ac-aviso--error" role="alert">
+            <div className="ds-aviso ds-aviso--error" role="alert">
               <IconoAlerta width={22} height={22} />
               {mensajeBloqueo}
             </div>
@@ -301,15 +351,8 @@ export default function EditarCarga() {
         {estadoPantalla === 'ok' && valores && !mensajeBloqueo && (
           <form onSubmit={alEnviar} noValidate className="ac-formulario">
             <div className="ac-body">
-              {mensajeExito && (
-                <div className="ac-aviso ac-aviso--exito" role="status">
-                  <IconoCheck />
-                  {mensajeExito}
-                </div>
-              )}
-
               {errorGeneral && (
-                <div className="ac-aviso ac-aviso--error" role="alert">
+                <div className="ds-aviso ds-aviso--error" role="alert">
                   <IconoAlerta width={22} height={22} />
                   {errorGeneral}
                 </div>
@@ -362,17 +405,35 @@ export default function EditarCarga() {
                 />
               </div>
 
-              <Campo
-                id="ec-fecha"
-                etiqueta="Fecha"
-                error={errorDe('fecha')}
-                type="date"
-                value={valores.fecha}
-                onChange={alCambiar('fecha')}
-                onBlur={alSalirDelCampo('fecha')}
-              />
+              <Campo id="ec-fecha" etiqueta="Fecha de retiro" obligatorio={false} error={errorDe('fecha')}>
+                {({ id: idCampo, idError, tieneError }) => (
+                  <CampoFecha
+                    id={idCampo}
+                    etiqueta="Fecha de retiro"
+                    // Opcional: el retiro a veces se acuerda después.
+                    marcador="A coordinar"
+                    quitable
+                    abrirAlEntrar={enfocarFecha}
+                    valor={valores.fecha}
+                    alCambiar={(fecha) => alCambiar('fecha')({ target: { value: fecha } })}
+                    alSalir={alSalirDelCampo('fecha')}
+                    // Sólo desde hoy. Si la fecha que ya tenía pasó, se puede
+                    // dejar como está sin tocar el campo (ver `validar`); lo que
+                    // no tiene sentido es elegir otro día pasado, que después
+                    // se rechazaría.
+                    min={hoyEnArgentina()}
+                    tieneError={tieneError}
+                    idError={idError}
+                  />
+                )}
+              </Campo>
 
-              <Campo id="ec-observaciones" etiqueta="Observaciones" error={errorDe('observaciones')}>
+              <Campo
+                id="ec-observaciones"
+                etiqueta="Observaciones"
+                obligatorio={false}
+                error={errorDe('observaciones')}
+              >
                 {({ id: idCampo, idError, tieneError }) => (
                   <textarea
                     id={idCampo}
@@ -391,6 +452,16 @@ export default function EditarCarga() {
             </div>
 
             <div className="ac-footer">
+              <AvisoSinConexion aviso={avisoConexion} />
+              <button
+                type="submit"
+                className="ds-boton ds-boton--confirmar"
+                onMouseDown={evitarFoco}
+                disabled={enviando}
+              >
+                <IconoGuardar />
+                {enviando ? 'Guardando...' : 'Guardar Cambios'}
+              </button>
               <button
                 type="button"
                 className="ds-boton ds-boton--cancelar"
@@ -401,18 +472,10 @@ export default function EditarCarga() {
                 <IconoCerrar />
                 Cancelar
               </button>
-              <button
-                type="submit"
-                className="ds-boton ds-boton--confirmar"
-                onMouseDown={evitarFoco}
-                disabled={enviando || Boolean(mensajeExito)}
-              >
-                <IconoGuardar />
-                {enviando ? 'Guardando...' : 'Guardar Cambios'}
-              </button>
             </div>
           </form>
         )}
+        {modalSalir}
       </main>
     </>
   );

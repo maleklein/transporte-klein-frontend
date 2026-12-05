@@ -3,33 +3,37 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   IconoAlerta,
   IconoCalendario,
+  IconoCamion,
   IconoEtiqueta,
-  IconoFlechaAtras,
   IconoOjo,
   IconoUbicacion,
 } from '../components/Iconos';
 import BarraSuperior from '../components/BarraSuperior';
+import MigasDePan from '../components/MigasDePan';
 import EstadoCarga from '../components/EstadoCarga';
 import { obtenerMisPostulaciones } from '../api/cargas';
 import { ErrorDeApi } from '../api/usuarios';
-import { formatearFecha } from '../utils/carga';
-import { ESTADOS } from '../utils/estadosCarga';
-import { grupoDePostulacion } from '../utils/postulaciones';
+import { textoFechaRetiro } from '../utils/carga';
+import { etiquetaNoSalio, grupoDePostulacion } from '../utils/postulaciones';
 import { destinoVolver, volverA } from '../utils/volver';
+import { useAvisoSinConexion } from '../components/contextoConexion';
 import './Postulaciones.css';
 
 /** Títulos y textos de cada grupo, en el orden en que se muestran. */
 const GRUPOS = [
-  { clave: 'asignado', titulo: 'Viajes asignados', vacio: 'Todavía no te asignaron ninguna carga.' },
+  { clave: 'asignado', titulo: 'Viajes asignados', vacio: 'No tenés viajes por hacer.' },
   { clave: 'espera', titulo: 'Postulaciones en espera', vacio: 'No tenés postulaciones esperando respuesta.' },
+  // Los entregados van aparte: "Viajes asignados" es sólo lo que falta hacer.
+  { clave: 'entregado', titulo: 'Viajes completados', vacio: null },
   { clave: 'cerrada', titulo: 'No salieron', vacio: null },
 ];
 
 /**
  * Mis viajes del camionero (HU 4 y HU 6), en la ruta /mis-viajes.
  *
- * Separa los viajes que le asignaron de las postulaciones que siguen
- * esperando, y abajo deja las que no salieron. Los viajes y las postulaciones
+ * Separa los viajes que le asignaron y todavía tiene que hacer de las
+ * postulaciones que siguen esperando; abajo, los viajes que ya entregó y las
+ * postulaciones que no salieron. Los viajes y las postulaciones
  * en espera llevan al detalle de la carga; las demás no, porque esa carga ya
  * no es suya ni está abierta.
  *
@@ -38,12 +42,15 @@ const GRUPOS = [
 export default function Postulaciones() {
   const navigate = useNavigate();
   const location = useLocation();
-  // Desde el inicio o desde Cargas vuelve ahí; si se entró directo, lleva a buscar cargas.
-  const volver = destinoVolver(location, { ruta: '/cargas', texto: 'Ir a buscar cargas' });
+  // Desde dónde se llegó: arma las migas (Inicio › Mis viajes) y, en el
+  // celular, la flecha de la barra. Desde la barra superior no hay a dónde
+  // volver, y las migas quedan en Inicio › Mis viajes.
+  const volver = destinoVolver(location, null);
   const [postulaciones, setPostulaciones] = useState([]);
   // 'cargando' | 'ok' | 'error'
   const [estadoPantalla, setEstadoPantalla] = useState('cargando');
   const [mensajeError, setMensajeError] = useState('');
+  const avisarSiFaltaConexion = useAvisoSinConexion();
 
   useEffect(() => {
     const controlador = new AbortController();
@@ -55,6 +62,7 @@ export default function Postulaciones() {
       })
       .catch((error) => {
         if (error.name === 'AbortError') return;
+        if (avisarSiFaltaConexion(error)) return;
         setMensajeError(
           error instanceof ErrorDeApi ? error.message : 'Hubo un error al cargar tus viajes.',
         );
@@ -62,13 +70,13 @@ export default function Postulaciones() {
       });
 
     return () => controlador.abort();
-  }, []);
+  }, [avisarSiFaltaConexion]);
 
   // El panel del camionero (HU 17) enlaza a un grupo puntual, por ejemplo
   // /mis-viajes#pos-espera. Los grupos recién existen cuando llegan los datos,
   // así que el desplazamiento espera a que la pantalla esté lista. Solo baja si
   // el grupo arranca en la mitad de abajo y no entra entero: si ya se ve, bajar
-  // escondería la barra, el título y el botón de volver sin mostrar nada nuevo.
+  // escondería la barra, el título y las migas sin mostrar nada nuevo.
   useEffect(() => {
     if (estadoPantalla !== 'ok' || !location.hash) return;
     // El id está en el título; se mide la sección entera, con sus tarjetas.
@@ -82,22 +90,22 @@ export default function Postulaciones() {
 
   return (
     <>
-      <BarraSuperior />
+      <BarraSuperior volver={volver} />
 
       <main className="pos-contenido">
-        <button type="button" className="dc-volver" onClick={() => navigate(volver.ruta, { state: volver.estado })}>
-          <IconoFlechaAtras width={20} height={20} />
-          {volver.texto}
-        </button>
+        <MigasDePan volver={volver} actual="Mis viajes" />
 
-        <h1 className="pos-titulo">Mis viajes</h1>
+        <h1 className="ds-titulo-pagina pos-titulo">
+          <IconoCamion width={26} height={26} />
+          Mis viajes
+        </h1>
 
         {estadoPantalla === 'cargando' && (
           <p className="pos-mensaje">Cargando tus viajes y postulaciones...</p>
         )}
 
         {estadoPantalla === 'error' && (
-          <div className="pos-aviso-error" role="alert">
+          <div className="ds-aviso ds-aviso--error" role="alert">
             <IconoAlerta width={22} height={22} />
             {mensajeError}
           </div>
@@ -135,27 +143,27 @@ export default function Postulaciones() {
                           <strong className="pos-card-tipo">
                             <IconoEtiqueta width={20} height={20} /> {p.tipo_carga}
                           </strong>
-                          {clave === 'asignado' && <EstadoCarga estado={p.estado_actual} />}
+                          {(clave === 'asignado' || clave === 'entregado') && (
+                            <EstadoCarga estado={p.estado_actual} />
+                          )}
                           {clave === 'espera' && (
                             <span className="pos-badge pos-badge--pendiente">En espera</span>
                           )}
                           {clave === 'cerrada' && (
                             <span className="pos-badge pos-badge--rechazada">
-                              {p.estado_actual === ESTADOS.CANCELADA && p.estado !== 'rechazada'
-                                ? 'Carga cancelada'
-                                : 'No elegida'}
+                              {etiquetaNoSalio(p)}
                             </span>
                           )}
                         </div>
                         <div className="pos-card-body">
-                          <p className="pos-card-dato">
+                          <p className="pos-card-dato pos-card-dato--ruta">
                             <IconoUbicacion width={18} height={18} />
                             <strong>{p.origen}</strong> <span aria-hidden="true">→</span>{' '}
                             <strong>{p.destino}</strong>
                           </p>
                           <p className="pos-card-dato">
                             <IconoCalendario width={18} height={18} />
-                            Retiro programado: {formatearFecha(p.fecha_retiro)}
+                            Retiro programado: {textoFechaRetiro(p.fecha_retiro)}
                           </p>
                         </div>
                         {clave !== 'cerrada' && (

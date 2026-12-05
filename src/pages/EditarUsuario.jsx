@@ -1,30 +1,39 @@
-import { useEffect, useRef, useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { editarUsuario, ErrorDeApi } from '../api/usuarios';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { editarUsuario, ErrorDeApi, obtenerUsuario } from '../api/usuarios';
+import { usuarioActual } from '../api/sesion';
 import {
   IconoAlerta,
   IconoCamion,
   IconoCerrar,
-  IconoCheck,
   IconoEditar,
   IconoGuardar,
 } from '../components/Iconos';
+import { useAvisoSalirSinGuardar } from '../components/AvisoSalirSinGuardar';
 import BarraSuperior from '../components/BarraSuperior';
+import MigasDePan from '../components/MigasDePan';
 import Campo from '../components/Campo';
-import { evitarFoco } from '../utils/formulario';
-import { validarNombreApellido } from '../utils/validarNombreApellido';
+import CampoDni from '../components/CampoDni';
+import ComboBox from '../components/ComboBox';
+import { evitarFoco, valoresCambiaron } from '../utils/formulario';
+import { destinoVolver, volverA } from '../utils/volver';
+import { aplicarMayusculaInicial, validarNombreApellido } from '../utils/validarNombreApellido';
 import {
   validarCapacidadKg,
+  validarDni,
   validarEmail,
   validarTipoVehiculo,
   validarUbicacion,
 } from '../utils/validarUsuario';
+import AvisoSinConexion from '../components/AvisoSinConexion';
+import { useAvisoSinConexion } from '../components/contextoConexion';
+import { avisoSinConexion, esErrorDeConexion } from '../utils/conexion';
 import './AltaUsuario.css';
 import './EditarUsuario.css';
 
 /**
  * Arma los valores iniciales del formulario a partir del usuario que llegó
- * por router state (los datos ya cargados que trae el listado).
+ * por router state (los datos que ya tenía la ficha, que vienen del listado).
  *
  * @param {object} usuario - usuario a editar, tal como lo devuelve `GET /usuarios`.
  * @returns {object} valores iniciales del formulario.
@@ -33,6 +42,8 @@ function valoresIniciales(usuario) {
   return {
     nombre: usuario.nombre ?? '',
     apellido: usuario.apellido ?? '',
+    // Sólo los dígitos: los puntos los pone el campo al mostrarlo.
+    dni: String(usuario.dni ?? '').replace(/\D/g, ''),
     email: usuario.email ?? '',
     estado: usuario.estado ?? 'activo',
     ubicacion: usuario.camionero?.ubicacion ?? '',
@@ -63,6 +74,11 @@ function validar(valores, esCamionero) {
     errores.apellido = errorApellido;
   }
 
+  const errorDni = validarDni(valores.dni);
+  if (errorDni) {
+    errores.dni = errorDni;
+  }
+
   const errorEmail = validarEmail(valores.email);
   if (errorEmail) {
     errores.email = errorEmail;
@@ -90,7 +106,7 @@ function validar(valores, esCamionero) {
 
 /**
  * Convierte los valores del formulario en el payload que espera `PUT /usuarios/:id`.
- * Nunca incluye `dni`, `rol` ni `contraseña`: el backend rechaza el pedido si vienen.
+ * Nunca incluye `rol` ni `contraseña`: el backend rechaza el pedido si vienen.
  *
  * @param {ReturnType<typeof valoresIniciales>} valores - valores actuales del formulario.
  * @param {boolean} esCamionero - si el usuario que se edita es camionero.
@@ -100,6 +116,7 @@ function armarPayload(valores, esCamionero) {
   const payload = {
     nombre: valores.nombre.trim(),
     apellido: valores.apellido.trim(),
+    dni: valores.dni.trim(),
     email: valores.email.trim(),
     estado: valores.estado,
   };
@@ -113,38 +130,121 @@ function armarPayload(valores, esCamionero) {
   return payload;
 }
 
+/** Campos que se escriben con mayúscula inicial en cada palabra. */
+const CAMPOS_CON_MAYUSCULA = ['nombre', 'apellido'];
+
 /**
- * Pantalla de edición de usuarios (HU 1.2), en la ruta /usuarios/editar.
+ * Pantalla de edición de usuarios (HU 1.2), en la ruta /usuarios/:id/editar.
  *
- * El usuario a editar llega por router state desde el listado (no hay
- * `GET /usuarios/:id` individual). Si se entra directo a la ruta sin ese
- * state (por ejemplo, refrescando la página), se vuelve al listado.
+ * Se entra desde el botón "Editar" de la ficha del usuario, que le pasa por
+ * router state el usuario y a dónde volver. Si se entra directo a la ruta (o
+ * se recarga), pide el usuario al backend (`GET /usuarios/:id`) y vuelve a su
+ * ficha.
  *
- * Muestra el formulario precargado con los datos actuales, mantiene el DNI
- * bloqueado (no editable), valida los datos, los envía al backend y, al
- * cancelar o al guardar con éxito, navega de vuelta a /usuarios.
+ * Muestra el formulario precargado con los datos actuales, valida lo que se
+ * escribe y lo envía al backend. Al cancelar vuelve a la ficha tal como
+ * estaba; al guardar, a la ficha con los datos nuevos y el aviso, como la
+ * edición de una carga vuelve a su detalle. El rol y la contraseña no se
+ * editan desde acá.
  *
  * @returns {JSX.Element}
  */
 export default function EditarUsuario() {
-  const navigate = useNavigate();
+  const { id } = useParams();
   const location = useLocation();
-  // Puede no venir (ej: se entró directo a la URL sin pasar por el listado).
-  // Los hooks de abajo se llaman igual, sin condicionarlos a esto, y recién
-  // al final del componente se decide si hay que redirigir.
-  const usuario = location.state?.usuario;
+  const avisarSiFaltaConexion = useAvisoSinConexion();
+
+  // Desde la ficha llega el usuario que se estaba viendo; si no, se pide.
+  const previo = location.state?.usuario;
+  const [usuario, setUsuario] = useState(previo && String(previo.id_usuario) === id ? previo : null);
+  // 'cargando' | 'ok' | 'no-encontrado' | 'error'
+  const [estadoPantalla, setEstadoPantalla] = useState(usuario ? 'ok' : 'cargando');
+  const [mensajeError, setMensajeError] = useState('');
+
+  useEffect(() => {
+    if (usuario) return undefined;
+    const controlador = new AbortController();
+    obtenerUsuario(id, { signal: controlador.signal })
+      .then((datos) => {
+        setUsuario(datos);
+        setEstadoPantalla('ok');
+      })
+      .catch((error) => {
+        if (error?.name === 'AbortError') return;
+        if (avisarSiFaltaConexion(error)) return;
+        if (error instanceof ErrorDeApi && [400, 404].includes(error.estado)) {
+          setEstadoPantalla('no-encontrado');
+          return;
+        }
+        setMensajeError(
+          error instanceof ErrorDeApi ? error.message : 'No se pudieron cargar los datos del usuario. Intentá de nuevo.',
+        );
+        setEstadoPantalla('error');
+      });
+    return () => controlador.abort();
+  }, [id, usuario, avisarSiFaltaConexion]);
+
+  if (estadoPantalla !== 'ok' || !usuario) {
+    const alListado = { ruta: '/usuarios', texto: 'Volver a Usuarios' };
+    return (
+      <>
+        <BarraSuperior volver={alListado} />
+        <main className="au-contenido">
+          <MigasDePan volver={alListado} actual="Editar usuario" />
+          {estadoPantalla === 'cargando' && <p className="eu-mensaje">Cargando usuario...</p>}
+          {estadoPantalla !== 'cargando' && (
+            <div className="ds-aviso ds-aviso--error" role="alert">
+              <IconoAlerta width={22} height={22} />
+              {estadoPantalla === 'no-encontrado'
+                ? 'No encontramos ese usuario. Puede que la dirección sea incorrecta.'
+                : mensajeError}
+            </div>
+          )}
+        </main>
+      </>
+    );
+  }
+
+  // A dónde vuelve: la ficha. Desde la ficha llega con el `state` de la ficha
+  // (así sigue sabiendo volver al listado con sus filtros); entrando directo,
+  // la ficha vuelve al listado sin filtros. Las migas son
+  // Usuarios › Ana Suárez › Editar usuario.
+  const volver = destinoVolver(location, {
+    ...volverA(`/usuarios/${id}`, 'Volver a la ficha', volverA('/usuarios', 'Volver a Usuarios'),
+      `${usuario.nombre} ${usuario.apellido}`).volverA,
+  });
+
+  return <FormularioEdicion usuario={usuario} volver={volver} />;
+}
+
+/**
+ * El formulario, ya con el usuario a editar.
+ *
+ * @param {object} props
+ * @param {object} props.usuario - el usuario, tal como lo devuelve el backend.
+ * @param {{ ruta: string, texto: string, estado?: object|null, miga?: string }} props.volver - la ficha.
+ * @returns {JSX.Element}
+ */
+function FormularioEdicion({ usuario, volver }) {
+  const navigate = useNavigate();
   const esCamionero = usuario?.rol === 'camionero';
+  // Darse de baja a uno mismo deja la cuenta sin poder volver a activarse: el
+  // backend lo rechaza (409) y acá directamente no se ofrece la opción.
+  const esMiCuenta = usuario?.id_usuario === usuarioActual()?.id;
 
   const [valores, setValores] = useState(() => (usuario ? valoresIniciales(usuario) : null));
+  // Si lo escrito difiere de lo que tenía el usuario, salir sin guardar pide confirmación.
+  const originales = useMemo(() => valoresIniciales(usuario), [usuario]);
+  const { permitirSalida, modal: modalSalir } = useAvisoSalirSinGuardar(valoresCambiaron(valores, originales));
   const [tocados, setTocados] = useState({});
   const [erroresBackend, setErroresBackend] = useState({});
   const [errorGeneral, setErrorGeneral] = useState('');
-  const [mensajeExito, setMensajeExito] = useState('');
+  // Falta de conexión al guardar: se avisa al lado de los botones.
+  const [avisoConexion, setAvisoConexion] = useState(null);
   const [intentoEnviar, setIntentoEnviar] = useState(false);
   const [enviando, setEnviando] = useState(false);
 
   const refPrimerCampo = useRef(null);
-  const refTemporizador = useRef(null);
 
   const erroresValidacion = usuario ? validar(valores, esCamionero) : {};
   const formularioValido = Object.keys(erroresValidacion).length === 0;
@@ -168,14 +268,12 @@ export default function EditarUsuario() {
     return () => clearTimeout(foco);
   }, []);
 
-  useEffect(() => () => clearTimeout(refTemporizador.current), []);
-
   /**
-   * Cancela la edición y vuelve al listado de usuarios, sin guardar nada.
+   * Cancela la edición y vuelve a la ficha, sin guardar nada.
    *
    * @returns {void}
    */
-  const cancelar = () => navigate('/usuarios');
+  const cancelar = () => navigate(volver.ruta, { state: volver.estado ?? null });
 
   /**
    * Maneja el cambio en un campo del formulario y limpia errores previos.
@@ -184,7 +282,11 @@ export default function EditarUsuario() {
    * @returns {function(evento: Event): void}
    */
   const alCambiar = (campo) => (evento) => {
-    const { value } = evento.target;
+    // Nombre y apellido muestran la mayúscula inicial desde la primera letra,
+    // tal como los va a guardar el backend.
+    const value = CAMPOS_CON_MAYUSCULA.includes(campo)
+      ? aplicarMayusculaInicial(evento.target)
+      : evento.target.value;
     setValores((previos) => ({ ...previos, [campo]: value }));
 
     setErroresBackend((previos) => {
@@ -195,6 +297,7 @@ export default function EditarUsuario() {
     });
 
     setErrorGeneral('');
+    setAvisoConexion(null);
   };
 
   /**
@@ -209,13 +312,14 @@ export default function EditarUsuario() {
 
   /**
    * Maneja el envío del formulario: valida, guarda los cambios contra el
-   * backend y, si sale bien, muestra el mensaje de éxito y vuelve al
-   * listado de usuarios. Si falla, muestra el error correspondiente.
+   * backend y, si sale bien, vuelve a la ficha con los datos nuevos y el
+   * aviso. Si falla, muestra el error correspondiente.
    */
   const alEnviar = async (evento) => {
     evento.preventDefault();
     setIntentoEnviar(true);
     setErrorGeneral('');
+    setAvisoConexion(null);
 
     if (!formularioValido) {
       const primerCampoConError = Object.keys(erroresValidacion)[0];
@@ -231,13 +335,17 @@ export default function EditarUsuario() {
         armarPayload(valores, esCamionero),
       );
 
-      setMensajeExito(
-        `Los datos de ${usuarioActualizado.nombre} ${usuarioActualizado.apellido} se guardaron correctamente.`,
-      );
-
-      refTemporizador.current = setTimeout(() => {
-        navigate('/usuarios', { state: { usuarioActualizado } });
-      }, 1800);
+      // `replace`: el formulario sale del historial, así "atrás" desde la
+      // ficha no vuelve a un formulario ya guardado.
+      permitirSalida();
+      navigate(volver.ruta, {
+        replace: true,
+        state: {
+          ...(volver.estado ?? {}),
+          usuario: usuarioActualizado,
+          avisoExito: `Los datos de ${usuarioActualizado.nombre} ${usuarioActualizado.apellido} se guardaron correctamente.`,
+        },
+      });
     } catch (error) {
       const esDeApi = error instanceof ErrorDeApi;
       const mensaje = esDeApi
@@ -248,6 +356,8 @@ export default function EditarUsuario() {
         setErroresBackend({ [error.campo]: mensaje });
         setTocados((previos) => ({ ...previos, [error.campo]: true }));
         document.getElementById(`eu-${error.campo}`)?.focus();
+      } else if (esErrorDeConexion(error)) {
+        setAvisoConexion(avisoSinConexion('Los cambios no se guardaron', { formulario: true }));
       } else {
         setErrorGeneral(mensaje);
       }
@@ -256,13 +366,14 @@ export default function EditarUsuario() {
     }
   };
 
-  if (!usuario) return <Navigate to="/usuarios" replace />;
-
   return (
     <>
-      <BarraSuperior />
+    {/* La flecha y las migas vuelven a la ficha, igual que Cancelar. */}
+      <BarraSuperior volver={volver} />
 
       <main className="au-contenido">
+        <MigasDePan volver={volver} actual="Editar usuario" />
+
         <h1 className="au-titulo">
           <IconoEditar width={26} height={26} />
           Editar Usuario
@@ -270,15 +381,8 @@ export default function EditarUsuario() {
 
         <form onSubmit={alEnviar} noValidate className="au-formulario">
           <div className="au-body">
-            {mensajeExito && (
-              <div className="au-aviso au-aviso--exito" role="status">
-                <IconoCheck />
-                {mensajeExito}
-              </div>
-            )}
-
             {errorGeneral && (
-              <div className="au-aviso au-aviso--error" role="alert">
+              <div className="ds-aviso ds-aviso--error" role="alert">
                 <IconoAlerta width={22} height={22} />
                 {errorGeneral}
               </div>
@@ -311,11 +415,18 @@ export default function EditarUsuario() {
             </div>
 
             <div className="ds-fila-2">
-              {/* DNI bloqueado: la HU 1.2 exige que no se pueda modificar desde acá. */}
-              <Campo id="eu-dni" etiqueta="DNI" obligatorio={false} type="text" value={usuario.dni} disabled />
+              <CampoDni
+                id="eu-dni"
+                etiqueta="DNI"
+                error={errorDe('dni')}
+                placeholder="Ej: 27.845.112"
+                value={valores.dni}
+                onCambio={(dni) => alCambiar('dni')({ target: { value: dni } })}
+                onBlur={alSalirDelCampo('dni')}
+              />
               <Campo
                 id="eu-email"
-                etiqueta="Email"
+                etiqueta="Correo electrónico"
                 error={errorDe('email')}
                 type="email"
                 placeholder="Ej: carlos.gauto@mail.com"
@@ -325,24 +436,29 @@ export default function EditarUsuario() {
                 autoComplete="email"
               />
             </div>
-            <p className="eu-nota">El DNI no se puede modificar.</p>
 
             <Campo id="eu-estado" etiqueta="Estado" error={errorDe('estado')}>
               {({ id, idError, tieneError }) => (
-                <select
+                <ComboBox
                   id={id}
-                  className={`ds-campo__input${tieneError ? ' ds-campo__input--error' : ''}`}
-                  aria-invalid={tieneError}
-                  aria-describedby={tieneError ? idError : undefined}
-                  value={valores.estado}
-                  onChange={alCambiar('estado')}
-                  onBlur={alSalirDelCampo('estado')}
-                >
-                  <option value="activo">Activo</option>
-                  <option value="inactivo">Inactivo</option>
-                </select>
+                  buscable={false}
+                  opciones={[
+                    { valor: 'activo', etiqueta: 'Activo' },
+                    { valor: 'inactivo', etiqueta: 'Inactivo' },
+                  ]}
+                  valor={valores.estado}
+                  alElegir={(valor) => alCambiar('estado')({ target: { value: valor } })}
+                  alSalir={alSalirDelCampo('estado')}
+                  marcador="Elegí el estado"
+                  tieneError={tieneError}
+                  idError={idError}
+                  deshabilitado={esMiCuenta}
+                />
               )}
             </Campo>
+            {esMiCuenta && (
+              <p className="eu-nota">No podés dar de baja tu propia cuenta.</p>
+            )}
 
             {esCamionero && (
               <div className="au-bloque-camionero">
@@ -390,6 +506,16 @@ export default function EditarUsuario() {
           </div>
 
           <div className="au-footer">
+            <AvisoSinConexion aviso={avisoConexion} />
+            <button
+              type="submit"
+              className="ds-boton ds-boton--confirmar"
+              onMouseDown={evitarFoco}
+              disabled={enviando}
+            >
+              <IconoGuardar />
+              {enviando ? 'Guardando...' : 'Guardar Cambios'}
+            </button>
             <button
               type="button"
               className="ds-boton ds-boton--cancelar"
@@ -400,17 +526,9 @@ export default function EditarUsuario() {
               <IconoCerrar />
               Cancelar
             </button>
-            <button
-              type="submit"
-              className="ds-boton ds-boton--confirmar"
-              onMouseDown={evitarFoco}
-              disabled={enviando || Boolean(mensajeExito)}
-            >
-              <IconoGuardar />
-              {enviando ? 'Guardando...' : 'Guardar Cambios'}
-            </button>
           </div>
         </form>
+        {modalSalir}
       </main>
     </>
   );

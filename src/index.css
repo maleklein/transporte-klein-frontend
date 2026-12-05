@@ -9,6 +9,12 @@
   /* Colores institucionales */
   --color-primario: #1F4E79;
   --color-primario-oscuro: #17395A;
+
+  /* Hover de lo que va sobre un color lleno: un blanco al 14% encima, el
+     mismo que usan los botones de la barra superior. El verde lleva menos
+     (6%): con 14% el texto blanco bajaría de 4,5:1. */
+  --aclarado-hover: rgba(255, 255, 255, 0.14);
+  --aclarado-hover-suave: rgba(255, 255, 255, 0.06);
   --color-primario-claro: #E8EFF6;
 
   --color-confirmar: #2E7D32;
@@ -19,6 +25,18 @@
   --color-peligro-oscuro: #8E1F1F;
   --color-peligro-claro: #FDECEC;
 
+  /* Advertencia: algo que pide atención pero no es un error. */
+  --color-advertencia: #8A5300;
+  --color-advertencia-claro: #FFF4E5;
+
+  /* Resaltado: la parte de un texto que coincide con una búsqueda. */
+  --color-resaltado: #FFE58F;
+
+  /* Novedad: el punto de la campana cuando hay notificaciones sin leer.
+     Celeste y no rojo: avisa que hay algo nuevo, no que algo salió mal.
+     Sobre el azul de la barra da 3,9:1 (lo que pide un ícono es 3:1). */
+  --color-novedad: #64B5F6;
+
   /* Neutros — contraste alto sobre blanco */
   --color-fondo: #FFFFFF;
   --color-fondo-alt: #F1F4F7;
@@ -28,7 +46,10 @@
   --color-borde-suave: #D5DBE3;
 
   /* Tipografía — mínimo 16px en texto general, 18px en labels */
-  --fuente: 'Inter', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  /* Inter en todo el sistema. Viene con la app (@fontsource-variable/inter,
+     importada en main.jsx), así se ve igual en Mac, Windows y Android. Las
+     demás son la fuente de cada sistema, por si Inter no llegara a cargar. */
+  --fuente: 'Inter Variable', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --texto-base: 16px;
   --texto-label: 18px;
   --texto-titulo: 22px;
@@ -39,13 +60,61 @@
   --radio-chico: 8px;
   --sombra-modal: 0 12px 44px rgba(0, 0, 0, 0.32);
   --foco: 0 0 0 4px rgba(31, 78, 121, 0.35);
+
+  /* Tamaño mínimo de todo lo que se toca: 44px de alto y de ancho, lo que
+     piden iOS y WCAG (Android pide 48). Si el control se ve más chico, la
+     zona que responde al toque tiene que medir esto igual. */
+  --area-tactil: 44px;
+
+  /* Ancho máximo del contenido, según el tipo de pantalla. Cada pantalla usa
+     uno de estos tres, así el título no salta de lugar sin motivo. */
+  --ancho-amplio: 1200px;   /* tablas, grillas y tarjetas: listados, métricas, paneles */
+  --ancho-medio: 800px;     /* lectura: detalles, perfil, notificaciones, mis viajes */
+  --ancho-angosto: 660px;   /* formularios */
+
+  /* Márgenes y rellenos. En la compu son amplios; en el celular bajan a los
+     16px que usan iOS y Android, para que el contenido no quede apretado. */
+  --margen-pagina: 28px;              /* costados de cada pantalla (<main>) */
+  --relleno-tarjeta: 18px 20px;       /* tarjetas de listados y resúmenes */
+  --relleno-tarjeta-grande: 22px 24px;/* tarjetas de detalle */
+  --relleno-caja: 20px;               /* recuadros de filtros */
+  --relleno-form-x: 26px;             /* costados de formularios y modales */
+
+  /* Alto de botones y campos. 48px es lo que pide Android; iOS pide 44. */
+  --alto-control: 52px;
+  --relleno-control-y: 13px; /* relleno de arriba y abajo de botones y campos */
+}
+
+/* Celular: letra y controles en los tamaños estándar (texto 16px, labels y
+   títulos de tarjeta 16px en negrita, controles de 48px). Más chico no:
+   el texto de los campos en menos de 16px hace que el iPhone haga zoom. */
+@media (max-width: 720px) {
+  :root {
+    --texto-label: 16px;
+    --margen-pagina: 16px;
+    --relleno-tarjeta: 16px;
+    --relleno-tarjeta-grande: 16px;
+    --relleno-caja: 16px;
+    --relleno-form-x: 16px;
+    --alto-control: 48px;
+    --relleno-control-y: 10px;
+  }
 }
 
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
-  font-family: Arial, sans-serif; /* Puedes cambiarlo si usan otra fuente */
+  /* Todo hereda la fuente de `body` (--fuente), también los campos y botones,
+     que el navegador no hace heredar solos. Antes acá decía Arial. */
+  font-family: inherit;
+}
+
+/* Sin el recuadro gris que el navegador del celular pinta sobre lo que se
+   toca: en las tarjetas que se abren enteras quedaba un cuadrado gris sobre
+   la flechita. Cada tarjeta da su propia respuesta al tocarla (:active). */
+html {
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -64,15 +133,106 @@ body {
 }
 
 /* --------------------------------------------------------------------------
-   Botones — regla del proyecto: SIEMPRE ícono + texto, nunca solo ícono.
+   Íconos en botones: nunca un ícono solo, siempre con su texto. Pero no
+   todo botón lleva ícono: va cuando ayuda a reconocer la acción de un
+   vistazo (Nueva Carga, Guardar, Editar, Cerrar sesión, la flecha de
+   Iniciar sesión) y no cuando sólo decora o el texto ya alcanza (Aplicar,
+   Volver).
+   Un ícono que no significa nada distrae, y repetido en todos los botones
+   deja de distinguir ninguno (NN/g, Atlassian, GOV.UK).
    -------------------------------------------------------------------------- */
+/* Título de cada pantalla: azul, con el ícono que la representa en la barra.
+   No fija margen: lo pone cada pantalla, según lo que tenga alrededor. */
+.ds-titulo-pagina {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: var(--texto-titulo);
+  font-weight: 700;
+  color: var(--color-primario);
+}
+
+/* El ícono no se achica si el título ocupa dos líneas en el celular. */
+.ds-titulo-pagina svg {
+  flex-shrink: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Ícono al lado de un texto que puede ocupar más de un renglón (títulos,
+   etiquetas, avisos, mensajes de error): el ícono queda a la altura del
+   primer renglón, arriba a la izquierda, y no en el medio del bloque.
+
+   Los contenedores alinean arriba (`align-items: flex-start`) y el ícono baja
+   medio renglón (`0.5lh`) y sube la mitad de su alto: así queda centrado con
+   el primer renglón sea del tamaño que sea. Para sumar una pieza nueva con
+   ícono y texto, agregá su clase a esta lista y alineala arriba.
+   -------------------------------------------------------------------------- */
+:is(
+  .ds-titulo-pagina, .ds-campo__error, .ds-aviso,
+  .ac-titulo, .au-titulo, .au-bloque-camionero__titulo,
+  .bs-aviso-acceso,
+  .dc-titulo, .dc-descripcion__titulo, .dc-dato dt,
+  .mc-caja__error, .mt-titulo, .mt-error-validacion, .nt-titulo,
+  .pc-estado, .pcm-tarjeta__titulo, .pcm-tarjeta__error, .pcm-viaje__fecha,
+  .pg-error, .pos-card-tipo, .pos-card-dato, .pp-error, .pp-item__dato,
+  .mt-aviso-error__texto, .pcm-aviso-error__texto, .pm-error-carga__texto
+) > svg {
+  flex-shrink: 0;
+  position: relative;
+  top: 0.5lh;
+  translate: 0 -50%;
+}
+
+/* Perfil: sin encabezado alrededor, el título lleva su propio espacio. */
+.pr-titulo {
+  margin: 0 0 24px;
+}
+
+/* --------------------------------------------------------------------------
+   Botones: qué estilo lleva cada uno.
+
+   - Primario (azul lleno): la acción principal de la pantalla o del bloque,
+     para lo que existe esa pantalla (Nuevo Usuario, Nueva Carga, Aplicar,
+     Postularme, avanzar el estado). Como mucho uno a la vista.
+   - Confirmar (verde lleno): cerrar un formulario guardando datos (Guardar,
+     Registrar, Crear, Enviar calificación).
+   - Secundario (blanco): todo lo demás. Siempre las acciones que se repiten
+     en cada fila o tarjeta (Ver, Editar, Ver detalle): en azul lleno, una
+     lista de veinte tendría veinte "principales". También filtros,
+     Reintentar, paginación y volver.
+   - Cancelar (blanco con borde rojo): salir de un formulario sin guardar.
+   - Peligro (rojo lleno): una acción destructiva que no se deshace
+     (Cancelar carga).
+
+   Al pasar el mouse, los llenos se aclaran con el mismo blanco translúcido
+   que los botones de la barra superior (`--aclarado-hover`); los blancos
+   toman un fondo celeste.
+
+   Dónde van los botones que cierran algo:
+
+   - Pie de un formulario (Nuevo usuario, Editar carga, Parámetros...): a la
+     izquierda, alineados con los campos, con la acción principal primero
+     (Guardar, Registrar) y Cancelar a su derecha. Así terminan donde el ojo
+     viene bajando por los campos; es lo que encontró la investigación de
+     Luke Wroblewski y lo que hacen GOV.UK, Carbon y PatternFly.
+   - Aviso de confirmación (ModalConfirmacion): a la derecha, con la acción
+     última y "Volver" a su izquierda, como Material, Spectrum y Carbon en
+     sus diálogos. En el HTML va primero "Volver", para que Tab pase antes
+     por la opción segura.
+   - En el celular, los dos casos igual: uno arriba del otro, de todo el
+     ancho, con la acción arriba.
+
+   Los botones de una pantalla que no cierran nada (Nuevo Usuario, Editar,
+   Cancelar carga en el encabezado) van donde los pide su bloque.
+   -------------------------------------------------------------------------- */
+
 .ds-boton {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 13px 22px;
-  min-height: 52px;
+  padding: var(--relleno-control-y) 22px;
+  min-height: var(--alto-control);
   border-radius: var(--radio-chico);
   font-family: var(--fuente);
   font-size: var(--texto-base);
@@ -92,7 +252,7 @@ body {
   color: #FFFFFF;
 }
 .ds-boton--primario:hover:not(:disabled) {
-  background: var(--color-primario-oscuro);
+  background-image: linear-gradient(var(--aclarado-hover), var(--aclarado-hover));
 }
 
 .ds-boton--confirmar {
@@ -100,7 +260,7 @@ body {
   color: #FFFFFF;
 }
 .ds-boton--confirmar:hover:not(:disabled) {
-  background: var(--color-confirmar-oscuro);
+  background-image: linear-gradient(var(--aclarado-hover-suave), var(--aclarado-hover-suave));
 }
 
 .ds-boton--cancelar {
@@ -121,6 +281,119 @@ body {
 .ds-boton--secundario:hover:not(:disabled) {
   background: var(--color-primario-claro);
   border-color: var(--color-primario);
+}
+
+/* --------------------------------------------------------------------------
+   Avisos: un recuadro con ícono para decir algo sobre lo que se está viendo.
+   Uno solo para todo el sistema; cada pantalla agrega, si hace falta, sólo
+   su acomodo (por ejemplo, un botón Reintentar al lado del texto).
+
+   - Éxito (verde): algo salió bien ("Se guardaron los cambios de...").
+   - Error (rojo): algo falló y hay que hacer algo ("No se pudo cargar...").
+   - Advertencia (amarillo): pide una acción, pero no es un error (retiro
+     vencido).
+   - Info (azul): explica algo, sin urgencia (por qué un botón está
+     deshabilitado, qué pasa al cambiar un parámetro). Texto en peso normal:
+     suele ser más largo que los otros.
+
+   No incluye la notificación flotante de "Deshacer" (`.pg-aviso`), que es
+   otra cosa: aparece sola y se va.
+   -------------------------------------------------------------------------- */
+.ds-aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 20px;
+  padding: 14px 16px;
+  border: 2px solid transparent;
+  border-radius: var(--radio-chico);
+  font-size: var(--texto-base);
+  font-weight: 600;
+}
+
+
+.ds-aviso--exito {
+  border-color: var(--color-confirmar);
+  background: var(--color-confirmar-claro);
+  color: var(--color-confirmar-oscuro);
+}
+
+/* Aviso con × (AvisoExito.jsx): el texto ocupa el ancho y la × va arriba a la
+   derecha, centrada con el primer renglón. Como la × de quitar filtro, se
+   toca en 44 x 44 y se ve como un círculo de 32 que se pinta con el mouse, al
+   tocarlo o con el foco. Los márgenes negativos la meten en el relleno del
+   aviso: así no lo hace más alto. */
+.ds-aviso__texto {
+  flex: 1;
+  min-width: 0;
+}
+
+.ds-aviso__cerrar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: var(--area-tactil);
+  height: var(--area-tactil);
+  margin: -10px -12px -10px 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ds-aviso__cerrar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 32px;
+  height: 32px;
+  margin: auto;
+  border-radius: 50%;
+  transition: background-color 0.12s ease;
+}
+
+.ds-aviso__cerrar svg {
+  position: relative;
+}
+
+@media (hover: hover) {
+  .ds-aviso__cerrar:hover::before {
+    background: color-mix(in srgb, currentColor 14%, transparent);
+  }
+}
+
+.ds-aviso__cerrar:active::before {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.ds-aviso__cerrar:focus-visible {
+  outline: none;
+}
+
+.ds-aviso__cerrar:focus-visible::before {
+  outline: 3px solid currentColor;
+  outline-offset: 1px;
+}
+
+.ds-aviso--error {
+  border-color: var(--color-peligro);
+  background: var(--color-peligro-claro);
+  color: var(--color-peligro-oscuro);
+}
+
+.ds-aviso--advertencia {
+  border-color: var(--color-advertencia);
+  background: var(--color-advertencia-claro);
+  color: var(--color-advertencia);
+}
+
+.ds-aviso--info {
+  border-color: var(--color-primario);
+  background: var(--color-primario-claro);
+  color: var(--color-primario-oscuro);
+  font-weight: 400;
 }
 
 /* --------------------------------------------------------------------------
@@ -146,14 +419,30 @@ body {
 
 .ds-campo__input {
   width: 100%;
-  padding: 13px 14px;
-  min-height: 52px;
+  padding: var(--relleno-control-y) 14px;
+  min-height: var(--alto-control);
   border: 2px solid var(--color-borde);
   border-radius: var(--radio-chico);
   font-family: var(--fuente);
   font-size: var(--texto-base);
   color: var(--color-texto);
   background: #FFFFFF;
+}
+
+/* Flecha de los campos desplegables: los <select> y el ComboBox (que la pide
+   con `ds-campo__input--desplegable`). Una sola, para que en todos quede del
+   mismo tamaño y a la misma distancia del borde; la del navegador se ve
+   chiquita y pegada al borde. Va como fondo porque un <select> no admite
+   elementos adentro; el color es el de --color-texto-suave (un fondo SVG no
+   puede leer variables). */
+select.ds-campo__input,
+.ds-campo__input--desplegable {
+  appearance: none;
+  padding-right: 48px; /* lo que ocupa la flecha o la × de quitar filtro */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1 1.5l6 6 6-6' fill='none' stroke='%234A5568' stroke-width='2'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 16px center;
+  background-size: 14px 9px;
 }
 
 .ds-campo__input::placeholder {
@@ -167,8 +456,9 @@ body {
 }
 
 /* Campo bloqueado (ej: DNI en la edición de usuarios) */
+/* `background-color` y no `background`: el atajo borraría la flecha de los desplegables. */
 .ds-campo__input:disabled {
-  background: var(--color-fondo-alt);
+  background-color: var(--color-fondo-alt);
   color: var(--color-texto-suave);
   cursor: not-allowed;
 }
@@ -176,7 +466,7 @@ body {
 /* Estado de error: borde rojo + mensaje rojo debajo del campo */
 .ds-campo__input--error {
   border-color: var(--color-peligro);
-  background: var(--color-peligro-claro);
+  background-color: var(--color-peligro-claro);
 }
 
 .ds-campo__input--error:focus {
@@ -186,12 +476,105 @@ body {
 
 .ds-campo__error {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   color: var(--color-peligro);
   font-size: var(--texto-ayuda);
   font-weight: 600;
   margin-top: 6px;
+}
+
+/* Filtro aplicado: el campo de un filtro con valor se pinta de celeste con
+   borde azul, para que se vea de un vistazo qué está filtrando el listado
+   (los filtros quedan en la URL: se puede llegar a una pantalla ya filtrada).
+   A la derecha, en lugar de la flecha o el calendario, lleva una × que lo
+   quita (`BotonQuitarFiltro`). */
+.ds-campo__input--activo {
+  border-color: var(--color-primario);
+  background-color: var(--color-primario-claro);
+  color: var(--color-primario-oscuro);
+  font-weight: 600;
+}
+
+.ds-campo__input--activo.ds-campo__input--desplegable,
+.ds-campo__input--activo.ds-campo__input--fecha {
+  background-image: none;
+}
+
+/* Botón con ícono dentro de un campo, a la derecha (`ds-boton-en-campo`): la ×
+   que quita un filtro (BotonQuitarFiltro) y el ojo que muestra la contraseña
+   del login. El contenedor del campo y su botón lleva `ds-filtro-control`,
+   que lo ubica. */
+.ds-filtro-control {
+  position: relative;
+}
+
+/* El botón mide 44 x 44 (la zona que se toca) pero no se ve: lo que se ve es
+   un círculo de 32px dibujado con ::before, que se pinta al pasar el mouse,
+   al tocarlo o con el foco. Así el círculo deja aire con el borde del campo
+   (que mide 48 o 52) en lugar de chocarlo. */
+.ds-boton-en-campo {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: var(--area-tactil);
+  height: var(--area-tactil);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-primario);
+  cursor: pointer;
+}
+
+.ds-boton-en-campo::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 32px;
+  height: 32px;
+  margin: auto;
+  border-radius: 50%;
+  transition: background-color 0.12s ease;
+}
+
+/* El ícono por encima del círculo. */
+.ds-boton-en-campo svg {
+  position: relative;
+}
+
+@media (hover: hover) {
+  .ds-boton-en-campo:hover::before {
+    background: rgba(31, 78, 121, 0.14);
+  }
+}
+
+.ds-boton-en-campo:active::before {
+  background: rgba(31, 78, 121, 0.22);
+}
+
+/* El foco va en el círculo, no en la zona de 44 que no se ve. */
+.ds-boton-en-campo:focus-visible {
+  outline: none;
+}
+
+.ds-boton-en-campo:focus-visible::before {
+  outline: 3px solid var(--color-primario);
+  outline-offset: 1px;
+}
+
+/* Campo de fecha (CampoFecha): un botón con la forma de los demás campos y un
+   calendario a la derecha, en el lugar de la flecha de los desplegables. */
+.ds-campo__input--fecha {
+  padding-right: 48px;
+  text-align: left;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%234A5568' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cpath d='M16 2v4M8 2v4M3 10h18'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 18px 18px;
 }
 
 /* Layout: máximo 2 columnas en todo el proyecto */
@@ -277,4 +660,34 @@ body {
 .ds-etiqueta-estado--inactivo {
   background: var(--color-peligro-claro);
   color: var(--color-peligro-oscuro);
+}
+
+/* --------------------------------------------------------------------------
+   Ruedita de "intentando…" (falta de conexión): gira al lado de un texto que
+   dice qué se está esperando.
+
+   Con "Reducir movimiento" activado en el sistema gira más lento, pero no se
+   frena: quieta parece una "C" rota y no avisa que se está esperando algo.
+   Es chica y no se desplaza, que no es el movimiento que esa opción evita.
+   -------------------------------------------------------------------------- */
+.ds-ruedita {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border: 3px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ds-girar 0.9s linear infinite;
+}
+
+@keyframes ds-girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-ruedita {
+    animation-duration: 2s;
+  }
 }

@@ -5,19 +5,20 @@ import {
   IconoCaja,
   IconoCalendario,
   IconoCerrar,
-  IconoCheck,
   IconoDocumento,
   IconoEditar,
-  IconoFlechaAtras,
+  IconoInfo,
   IconoPeso,
   IconoUbicacion,
 } from '../components/Iconos';
+import AvisoExito from '../components/AvisoExito';
 import BarraSuperior from '../components/BarraSuperior';
 import DistanciaCarga from '../components/DistanciaCarga';
 import EconomiaCarga from '../components/EconomiaCarga';
 import CalificacionCarga from '../components/CalificacionCarga';
 import EstadoCarga from '../components/EstadoCarga';
 import HistorialCarga from '../components/HistorialCarga';
+import MigasDePan from '../components/MigasDePan';
 import ModalConfirmacion from '../components/ModalConfirmacion';
 import PostulacionCarga from '../components/PostulacionCarga';
 import PostulantesCarga from '../components/PostulantesCarga';
@@ -34,14 +35,29 @@ import { ErrorDeApi } from '../api/usuarios';
 import { usuarioActual } from '../api/sesion';
 import { evitarFoco } from '../utils/formulario';
 import { destinoVolver } from '../utils/volver';
-import { ESTADOS_BLOQUEADOS_EDICION, formatearFecha, formatearPeso } from '../utils/carga';
+import {
+  ESTADOS_BLOQUEADOS_EDICION,
+  formatearFecha,
+  textoFechaRetiro,
+  formatearPeso,
+  retiroVencido,
+} from '../utils/carga';
 import {
   ESTADOS,
   ESTADOS_BLOQUEADOS_CANCELACION,
-  motivoCancelacionBloqueada,
-  motivoEdicionBloqueada,
+  motivoAccionesBloqueadas,
+  textosRetiroVencido,
 } from '../utils/estadosCarga';
+import { useAvisoSinConexion } from '../components/contextoConexion';
+import { esErrorDeConexion, textoSinConexion } from '../utils/conexion';
 import './DetalleCarga.css';
+
+/**
+ * Cada cuánto se vuelve a consultar una carga disponible, para enterarse de la
+ * primera postulación sin recargar. El mismo intervalo que el contador de
+ * notificaciones.
+ */
+const INTERVALO_CONSULTA_MS = 30_000;
 
 /**
  * Detalle de una carga (HU 2.5), en la ruta /cargas/:id.
@@ -81,13 +97,28 @@ export default function DetalleCarga() {
   const navigate = useNavigate();
   const location = useLocation();
   // Vuelve a la pantalla desde la que se entró (el inicio, Mis viajes, un aviso); si se entró directo, al listado.
-  const volver = destinoVolver(location, { ruta: '/cargas', texto: 'Volver a Cargas' });
+  // Entrando directo (con la URL), vuelve al listado; para el camionero se llama como en la barra.
+  const volver = destinoVolver(location, {
+    ruta: '/cargas',
+    texto: 'Volver a Cargas',
+    ...(usuarioActual()?.rol === 'camionero' ? { miga: 'Cargas disponibles' } : {}),
+  });
   const { id } = useParams();
 
   const [carga, setCarga] = useState(null);
+
+  // Mensaje que deja el alta (o la edición) al traer acá la carga. Se guarda
+  // al entrar y se saca del historial: si no, volvería a aparecer con F5.
+  const [avisoExito, setAvisoExito] = useState(location.state?.avisoExito ?? '');
+  useEffect(() => {
+    if (!location.state?.avisoExito) return;
+    const { avisoExito: _usado, ...resto } = location.state;
+    navigate(location.pathname, { replace: true, state: Object.keys(resto).length ? resto : null });
+  }, [location, navigate]);
   // 'cargando' | 'ok' | 'no-encontrada' | 'error'
   const [estadoPantalla, setEstadoPantalla] = useState('cargando');
   const [mensajeError, setMensajeError] = useState('');
+  const avisarSiFaltaConexion = useAvisoSinConexion();
 
   // Bitácora de cambios de estado (HU 8), en orden cronológico tal como la
   // devuelve el backend. `versionHistorial` se incrementa después de cada
@@ -224,9 +255,11 @@ export default function DetalleCarga() {
       setMensajeCancelacion('La carga se canceló correctamente.');
     } catch (error) {
       setErrorCancelacion(
-        error instanceof ErrorDeApi
-          ? error.message
-          : 'Ocurrió un error inesperado al cancelar la carga.',
+        esErrorDeConexion(error)
+          ? textoSinConexion('La carga no se canceló')
+          : error instanceof ErrorDeApi
+            ? error.message
+            : 'Ocurrió un error inesperado al cancelar la carga.',
       );
     } finally {
       setCancelando(false);
@@ -262,6 +295,7 @@ export default function DetalleCarga() {
       })
       .catch((error) => {
         if (error?.name === 'AbortError') return;
+        if (avisarSiFaltaConexion(error)) return;
         if (error instanceof ErrorDeApi && error.estado === 404) {
           setEstadoPantalla('no-encontrada');
           return;
@@ -275,9 +309,43 @@ export default function DetalleCarga() {
       });
 
     return () => controlador.abort();
-  }, [id]);
+  }, [id, avisarSiFaltaConexion]);
 
   const hayCarga = estadoPantalla === 'ok';
+
+  // Mientras la carga está disponible, el administrador espera la primera
+  // postulación: con ella la carga pasa sola a pendiente (HU 4) y aparece
+  // "Asignar camionero". Antes había que recargar la página para verlo. Se
+  // consulta cada 30 segundos, y al volver a la pestaña; en segundo plano no.
+  // Cuando cambia el estado, se reemplaza la carga y se vuelven a pedir el
+  // historial y la lista de postulados (los dos cuelgan de `versionHistorial`).
+  const estadoActual = carga?.estado_actual;
+  useEffect(() => {
+    if (!hayCarga || !esAdministrador || estadoActual !== ESTADOS.DISPONIBLE) return undefined;
+
+    let controlador = null;
+    const consultar = () => {
+      if (document.hidden) return;
+      controlador?.abort();
+      controlador = new AbortController();
+      obtenerCarga(id, { signal: controlador.signal })
+        .then((actualizada) => {
+          if (actualizada.estado_actual === ESTADOS.DISPONIBLE) return;
+          setCarga(actualizada);
+          setVersionHistorial((version) => version + 1);
+        })
+        // Es un refresco de fondo: si falla, queda lo que ya se ve.
+        .catch(() => {});
+    };
+
+    const intervalo = setInterval(consultar, INTERVALO_CONSULTA_MS);
+    document.addEventListener('visibilitychange', consultar);
+    return () => {
+      clearInterval(intervalo);
+      document.removeEventListener('visibilitychange', consultar);
+      controlador?.abort();
+    };
+  }, [hayCarga, esAdministrador, estadoActual, id]);
 
   // Bitácora: se pide cuando la carga ya está, y de nuevo después de cada
   // cambio de estado. En esas recargas no se vuelve a "Cargando...": se deja a
@@ -296,6 +364,9 @@ export default function DetalleCarga() {
       })
       .catch((error) => {
         if (error?.name === 'AbortError') return;
+        // La primera vez es parte de abrir el detalle; después de un cambio de
+        // estado, el error se muestra en el bloque, como siempre.
+        if (versionHistorial === 0 && avisarSiFaltaConexion(error)) return;
         setErrorHistorial(
           error instanceof ErrorDeApi
             ? error.message
@@ -305,22 +376,23 @@ export default function DetalleCarga() {
       });
 
     return () => controlador.abort();
-  }, [id, hayCarga, versionHistorial]);
+  }, [id, hayCarga, versionHistorial, avisarSiFaltaConexion]);
 
   const descripcion =
     carga && typeof carga.observaciones === 'string' && carga.observaciones.trim()
       ? carga.observaciones
       : 'Sin descripción.';
 
+  // Retiro vencido: el aviso de arriba y "Progreso de la carga" dicen lo mismo.
+  const vencido =
+    carga && retiroVencido(carga) ? textosRetiroVencido(carga.estado_actual, formatearFecha(carga.fecha)) : null;
+
   return (
     <>
-      <BarraSuperior />
+      <BarraSuperior volver={volver} />
 
       <main className="dc-contenido">
-        <button type="button" className="dc-volver" onClick={() => navigate(volver.ruta, { state: volver.estado })}>
-          <IconoFlechaAtras width={20} height={20} />
-          {volver.texto}
-        </button>
+        <MigasDePan volver={volver} actual={`Carga #${id}`} />
 
         {estadoPantalla === 'cargando' && <p className="dc-mensaje">Cargando carga...</p>}
 
@@ -330,7 +402,7 @@ export default function DetalleCarga() {
           viejo de "carga nueva" (HU 12): para él, lo que pasó es eso.
         */}
         {estadoPantalla === 'no-encontrada' && (
-          <div className="dc-aviso-error" role="alert">
+          <div className="ds-aviso ds-aviso--error" role="alert">
             <IconoAlerta width={22} height={22} />
             {esAdministrador
               ? `No encontramos la carga #${id}. Puede que se haya eliminado o que la dirección sea incorrecta.`
@@ -339,7 +411,7 @@ export default function DetalleCarga() {
         )}
 
         {estadoPantalla === 'error' && (
-          <div className="dc-aviso-error" role="alert">
+          <div className="ds-aviso ds-aviso--error" role="alert">
             <IconoAlerta width={22} height={22} />
             {mensajeError}
           </div>
@@ -380,58 +452,67 @@ export default function DetalleCarga() {
                 {!esAdministrador && carga.id_camionero_asignado === usuarioActual()?.id && (
                   <EstadoCarga estado={carga.estado_actual} />
                 )}
+                {/*
+                  Los dos botones están siempre acá, en todos los estados; si
+                  no se pueden usar, quedan deshabilitados y el motivo va en
+                  el recuadro de abajo (`aria-describedby` lo asocia).
+                */}
                 {esAdministrador && (
-                  <div className="dc-accion-editar">
-                    <button
-                      type="button"
-                      className="ds-boton ds-boton--secundario"
-                      onClick={() => navigate(`/cargas/${carga.id_carga}/editar`, { state: location.state })}
-                      onMouseDown={evitarFoco}
-                      disabled={ESTADOS_BLOQUEADOS_EDICION.includes(carga.estado_actual)}
-                    >
-                      <IconoEditar />
-                      Editar
-                    </button>
-                    {ESTADOS_BLOQUEADOS_EDICION.includes(carga.estado_actual) && (
-                      <p className="dc-accion-editar__motivo">
-                        {motivoEdicionBloqueada(carga.estado_actual)}
-                      </p>
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    className="ds-boton ds-boton--secundario"
+                    onClick={() => navigate(`/cargas/${carga.id_carga}/editar`, { state: location.state })}
+                    onMouseDown={evitarFoco}
+                    disabled={ESTADOS_BLOQUEADOS_EDICION.includes(carga.estado_actual)}
+                    aria-describedby={
+                      ESTADOS_BLOQUEADOS_EDICION.includes(carga.estado_actual) ? 'dc-motivo-bloqueo' : undefined
+                    }
+                  >
+                    <IconoEditar />
+                    Editar
+                  </button>
                 )}
                 {esAdministrador && (
-                  <div className="dc-accion-cancelar">
-                    <button
-                      type="button"
-                      ref={refBotonCancelar}
-                      className="ds-boton dc-boton-peligro"
-                      onClick={pedirCancelacion}
-                      onMouseDown={evitarFoco}
-                      disabled={ESTADOS_BLOQUEADOS_CANCELACION.includes(carga.estado_actual)}
-                    >
-                      <IconoCerrar />
-                      Cancelar carga
-                    </button>
-                    {ESTADOS_BLOQUEADOS_CANCELACION.includes(carga.estado_actual) && (
-                      <p className="dc-accion-cancelar__motivo">
-                        {motivoCancelacionBloqueada(carga.estado_actual)}
-                      </p>
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    ref={refBotonCancelar}
+                    className="ds-boton dc-boton-peligro"
+                    onClick={pedirCancelacion}
+                    onMouseDown={evitarFoco}
+                    disabled={ESTADOS_BLOQUEADOS_CANCELACION.includes(carga.estado_actual)}
+                    aria-describedby={
+                      ESTADOS_BLOQUEADOS_CANCELACION.includes(carga.estado_actual) ? 'dc-motivo-bloqueo' : undefined
+                    }
+                  >
+                    <IconoCerrar />
+                    Cancelar carga
+                  </button>
                 )}
               </div>
             </header>
 
-            {mensajeCancelacion && (
-              <div
-                className="dc-aviso-exito"
-                role="status"
-                tabIndex={-1}
-                ref={refAvisoCancelacion}
-              >
-                <IconoCheck width={20} height={20} />
-                {mensajeCancelacion}
+            {esAdministrador && motivoAccionesBloqueadas(carga.estado_actual) && (
+              <p className="ds-aviso ds-aviso--info" id="dc-motivo-bloqueo">
+                <IconoInfo width={20} height={20} />
+                <span>{motivoAccionesBloqueadas(carga.estado_actual)}</span>
+              </p>
+            )}
+
+            {avisoExito && !mensajeCancelacion && (
+              <AvisoExito alCerrar={() => setAvisoExito('')}>{avisoExito}</AvisoExito>
+            )}
+
+            {esAdministrador && vencido && (
+              <div className="ds-aviso ds-aviso--advertencia" role="status">
+                <IconoAlerta width={20} height={20} />
+                <span>{vencido.aviso}</span>
               </div>
+            )}
+
+            {mensajeCancelacion && (
+              <AvisoExito ref={refAvisoCancelacion} alCerrar={() => setMensajeCancelacion('')}>
+                {mensajeCancelacion}
+              </AvisoExito>
             )}
 
             <section className="dc-card">
@@ -443,21 +524,31 @@ export default function DetalleCarga() {
                     <IconoUbicacion width={15} height={15} />
                     Origen
                   </dt>
-                  <dd>{carga.origen}</dd>
+                  <dd>
+                    {carga.origen}
+                    {carga.direccion_origen && (
+                      <span className="dc-dato__direccion">{carga.direccion_origen}</span>
+                    )}
+                  </dd>
                 </div>
                 <div className="dc-dato">
                   <dt>
                     <IconoUbicacion width={15} height={15} />
                     Destino
                   </dt>
-                  <dd>{carga.destino}</dd>
+                  <dd>
+                    {carga.destino}
+                    {carga.direccion_destino && (
+                      <span className="dc-dato__direccion">{carga.direccion_destino}</span>
+                    )}
+                  </dd>
                 </div>
                 <div className="dc-dato">
                   <dt>
                     <IconoCalendario width={15} height={15} />
                     Fecha de retiro
                   </dt>
-                  <dd>{formatearFecha(carga.fecha)}</dd>
+                  <dd>{textoFechaRetiro(carga.fecha)}</dd>
                 </div>
                 <div className="dc-dato">
                   <dt>
@@ -497,6 +588,7 @@ export default function DetalleCarga() {
                 modalAbierto={modalAsignarAbierto}
                 alCerrarModal={cerrarAsignacion}
                 alAsignar={asignar}
+                textosVencido={vencido}
               />
             ) : (
               <PostulacionCarga carga={carga} alPostularse={alPostularse} />
@@ -513,7 +605,14 @@ export default function DetalleCarga() {
                 estado={carga.estado_actual}
                 eventos={eventos}
                 alCambiarEstado={cambiarEstado}
-                alAsignar={abrirAsignacion}
+                // Con el retiro vencido no se asigna (punto 3): sin esta
+                // prop, el progreso no muestra "Asignar camionero".
+                alAsignar={vencido ? undefined : abrirAsignacion}
+                textosVencido={vencido}
+                // Editar se abre con el calendario de la fecha ya desplegado.
+                alCambiarFecha={() =>
+                  navigate(`/cargas/${carga.id_carga}/editar`, { state: { ...location.state, enfocar: 'fecha' } })
+                }
               />
             )}
 

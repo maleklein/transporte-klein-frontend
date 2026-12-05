@@ -32,12 +32,25 @@ docker run --rm -p 8080:80 transporte-klein-frontend
 
 y abrir http://localhost:8080.
 
+## Sin conexión con el sistema
+
+Si una pantalla no puede traer sus datos porque no hay conexión con el
+backend, se reemplaza entera por "No se pudo conectar con el sistema", con la
+barra superior y el botón **Reintentar**; el sistema además prueba solo si
+volvió y, cuando vuelve, la pantalla se carga sola. Si lo que falla es una
+acción (guardar, cancelar, postularse), el aviso va al lado del botón y la
+pantalla queda como estaba. Si se corta con la pantalla ya cargada, aparece
+una franja debajo de la barra. El detalle está en
+[docs/sin-conexion-verificacion.md](docs/sin-conexion-verificacion.md).
+
 ## Notificaciones (HU 12)
 
 El acceso a las notificaciones está en la barra superior de todas las pantallas
-(`components/BarraSuperior.jsx`), con el contador de las que faltan leer.
+(`components/BarraSuperior.jsx`): una campana con un punto celeste cuando hay
+alguna sin leer. El número no se muestra; el lector de pantalla sí lo dice
+("Notificaciones, 2 sin leer").
 
-**El contador se actualiza consultando `GET /notificaciones` cada 30 segundos**,
+**El punto se actualiza consultando `GET /notificaciones` cada 30 segundos**,
 no porque el servidor lo empuje. Es una decisión, no una omisión: para el
 alcance del proyecto alcanza, y evita sumar websockets. Con la pestaña en
 segundo plano no consulta, y al volver a ella se actualiza en el acto.
