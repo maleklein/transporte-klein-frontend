@@ -9,7 +9,7 @@ import './Calificaciones.css';
 
 /** Se monta para una carga entregada. El servidor determina el camionero asignado y si el admin creador puede calificar. */
 export default function CalificacionCarga({ idCarga }) {
-  // El perfil de la contraparte vuelve a la carga con el `state` con el que se abrió, así sus migas siguen la misma cadena.
+  // El perfil del camionero vuelve a la carga con el `state` con el que se abrió, así sus migas siguen la misma cadena.
   const location = useLocation();
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
@@ -81,11 +81,7 @@ export default function CalificacionCarga({ idCarga }) {
           {!sinPermiso && !datos && <button type="button" className="ds-boton ds-boton--secundario" onClick={() => setVersion((v) => v + 1)}><IconoReintentar />Reintentar</button>}
         </div>}
         {!sinPermiso && datos && <>
-<<<<<<< HEAD
-          <p>Camionero: <Link to={`/perfiles/${datos.contraparte.id_usuario}`}>
-=======
-          <p>Contraparte: <Link to={`/perfiles/${datos.contraparte.id_usuario}`} state={volverA(`/cargas/${idCarga}`, 'Volver a la carga', location.state, `Carga #${idCarga}`)}>
->>>>>>> origin/main
+          <p>Camionero: <Link to={`/perfiles/${datos.contraparte.id_usuario}`} state={volverA(`/cargas/${idCarga}`, 'Volver a la carga', location.state, `Carga #${idCarga}`)}>
             {datos.contraparte.nombre} {datos.contraparte.apellido}
           </Link>. Consultá su perfil y reputación.</p>
           {datos.emitida ? <div className="cal-evaluacion">
