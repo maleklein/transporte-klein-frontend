@@ -14,13 +14,26 @@
   color: var(--color-texto-suave);
 }
 
-.pp-aviso {
-  margin-bottom: 16px;
-}
-
 .pp-mensaje {
   margin: 0;
   color: var(--color-texto-suave);
+}
+
+/* Retiro vencido: por qué no se puede asignar a nadie de la lista. */
+.pp-vencida {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-weight: 600;
+  color: var(--color-advertencia);
+}
+
+.pp-vencida > svg {
+  flex: none;
+  position: relative;
+  top: 0.5lh;
+  translate: 0 -50%;
 }
 
 .pp-mensaje--modal {
@@ -29,7 +42,7 @@
 
 .pp-error {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin: 0;
   padding: 10px 14px;
@@ -84,7 +97,7 @@
 
 .pp-item__dato {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   margin: 0;
   color: var(--color-texto);
@@ -141,7 +154,7 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  min-height: 52px;
+  min-height: var(--alto-control);
   padding: 12px 14px;
   border: 2px solid var(--color-borde-suave);
   border-radius: var(--radio-chico);
@@ -265,12 +278,13 @@
 }
 
 .pp-desglose {
-  padding: 10px 14px;
+  padding: 0 14px;
   font-size: var(--texto-ayuda);
 }
 
 .pp-desglose summary {
-  min-height: 32px;
+  /* 11 + 22,5 de línea + 11: los 44px que se tocan cómodo. */
+  padding: 11px 0;
   cursor: pointer;
   font-weight: 600;
 }
@@ -278,8 +292,36 @@
 .pp-desglose dl {
   display: grid;
   gap: 10px;
-  margin: 8px 0;
+  margin: 0 0 12px;
 }
 
 .pp-desglose dt { font-weight: 700; }
 .pp-desglose dd { margin: 2px 0 0; color: var(--color-texto-suave); }
+
+/* --------------------------------------------------------------------------
+   Con la carga asignada: los demás postulados, plegados debajo del asignado.
+   -------------------------------------------------------------------------- */
+
+.pp-otros {
+  margin-top: 8px;
+}
+
+/* Con su triángulo de siempre (por eso no es flex, que lo esconde) y 44 px de
+   alto: 11 + 22,5 de línea + 11. */
+.pp-otros summary {
+  width: fit-content;
+  padding: 11px 0;
+  border-radius: var(--radio-chico);
+  font-size: var(--texto-ayuda);
+  font-weight: 700;
+  color: var(--color-primario);
+  cursor: pointer;
+}
+
+.pp-otros summary:hover {
+  text-decoration: underline;
+}
+
+.pp-otros[open] > summary {
+  margin-bottom: 8px;
+}

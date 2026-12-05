@@ -35,6 +35,14 @@ export function IconoUsuario(props) {
   );
 }
 
+export function IconoMenu(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 6h16M4 12h16M4 18h16" />
+    </svg>
+  );
+}
+
 export function IconoCerrar(props) {
   return (
     <svg {...base} {...props}>
@@ -56,6 +64,15 @@ export function IconoAlerta(props) {
     <svg {...base} width={18} height={18} {...props}>
       <circle cx="12" cy="12" r="10" />
       <path d="M12 8v5M12 16h.01" />
+    </svg>
+  );
+}
+
+export function IconoInfo(props) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-5M12 8h.01" />
     </svg>
   );
 }
@@ -116,11 +133,64 @@ export function IconoPeso(props) {
   );
 }
 
+export function IconoBuscar(props) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-4-4" />
+    </svg>
+  );
+}
+
+export function IconoChevronIzquierda(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  );
+}
+
+export function IconoChevronDerecha(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="m9 18 6-6-6-6" />
+    </svg>
+  );
+}
+
+export function IconoChevronAbajo(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
 export function IconoOjo(props) {
   return (
     <svg {...base} {...props}>
       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
       <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+/** El mismo ojo, tachado: para "Ocultar contraseña". */
+export function IconoOjoTachado(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M3 3l18 18" />
+    </svg>
+  );
+}
+
+/** Flecha hacia adelante: después del texto de "Iniciar sesión". */
+export function IconoFlechaDerecha(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M5 12h14M12 5l7 7-7 7" />
     </svg>
   );
 }
@@ -223,11 +293,11 @@ export function IconoAjustes(props) {
   );
 }
 
+/** Campana: notificaciones (HU 12). Con la base recta y el badajo como una rayita abajo. */
 export function IconoCampana(props) {
   return (
     <svg {...base} {...props}>
-      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-      <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
     </svg>
   );
 }
@@ -259,6 +329,29 @@ export function IconoCerrarSesion(props) {
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
       <path d="M16 17l5-5-5-5" />
       <path d="M21 12H9" />
+    </svg>
+  );
+}
+
+/**
+ * Estrella rellena, del tamaño del texto que la rodea (1em): así se agranda o
+ * achica con `font-size`, como el carácter ★ que reemplaza. Se usa SVG porque
+ * algunos celulares muestran ★ como emoji.
+ */
+export function IconoEstrella(props) {
+  return (
+    <svg {...base} width="1em" height="1em" fill="currentColor" stroke="none" {...props}>
+      <path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z" />
+    </svg>
+  );
+}
+
+/** Nube tachada: no hay conexión con el sistema. */
+export function IconoSinConexion(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M22.61 16.95A5 5 0 0 0 18 10h-1.26a8 8 0 0 0-7.05-6M5 5a8 8 0 0 0 4 15h9a5 5 0 0 0 1.7-.3" />
+      <path d="M1 1l22 22" />
     </svg>
   );
 }

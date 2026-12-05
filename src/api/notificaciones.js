@@ -8,6 +8,7 @@
 
 import { ErrorDeApi } from './usuarios';
 import { headersDeAuth, manejarNoAutorizado } from './sesion';
+import { errorSinConexion, leerConReintentos } from './conexion';
 
 /** URL base del backend. Se puede pisar con la variable de entorno VITE_API_URL. */
 const URL_API = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
@@ -27,6 +28,8 @@ export const EVENTO_NOTIFICACIONES_CAMBIARON = 'notificaciones-cambiaron';
  *
  * @param {object} [filtros]
  * @param {boolean} [filtros.soloNoLeidas] - true para traer sólo las que faltan leer.
+ * @param {number} [filtros.limite] - cuántas traer (de 1 a 100).
+ * @param {number} [filtros.antesDe] - id de la última que ya se tiene: trae las siguientes, más viejas.
  * @param {object} [opciones]
  * @param {AbortSignal} [opciones.signal] - para cancelar el pedido.
  * @returns {Promise<object[]>} las notificaciones; `[]` si no tiene ninguna.
@@ -34,21 +37,21 @@ export const EVENTO_NOTIFICACIONES_CAMBIARON = 'notificaciones-cambiaron';
  * @throws {ErrorDeApi} si el backend falla (400, 500, sin conexión).
  */
 export async function listarNotificaciones(filtros = {}, opciones = {}) {
-  const consulta = filtros.soloNoLeidas ? '?solo_no_leidas=true' : '';
+  const params = new URLSearchParams();
+  if (filtros.soloNoLeidas) params.set('solo_no_leidas', 'true');
+  if (filtros.limite) params.set('limite', String(filtros.limite));
+  if (filtros.antesDe) params.set('antes_de', String(filtros.antesDe));
+  const consulta = params.toString() ? `?${params}` : '';
 
   let respuesta;
   try {
-    respuesta = await fetch(`${URL_API}/notificaciones${consulta}`, {
+    respuesta = await leerConReintentos(`${URL_API}/notificaciones${consulta}`, {
       headers: { ...headersDeAuth() },
       signal: opciones.signal,
     });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -61,7 +64,7 @@ export async function listarNotificaciones(filtros = {}, opciones = {}) {
   if (!respuesta.ok) {
     // Un 401 significa que el token falta, venció o dejó de servir:
     // se limpia la sesión y se vuelve al login.
-    manejarNoAutorizado(respuesta.status);
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -90,11 +93,7 @@ export async function marcarNotificacionLeida(id) {
       headers: { ...headersDeAuth() },
     });
   } catch {
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -105,7 +104,7 @@ export async function marcarNotificacionLeida(id) {
   }
 
   if (!respuesta.ok) {
-    manejarNoAutorizado(respuesta.status);
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -135,11 +134,7 @@ export async function marcarTodasLeidas() {
       headers: { ...headersDeAuth() },
     });
   } catch {
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -150,7 +145,7 @@ export async function marcarTodasLeidas() {
   }
 
   if (!respuesta.ok) {
-    manejarNoAutorizado(respuesta.status);
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??

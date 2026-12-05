@@ -5,6 +5,7 @@
 
 import { ErrorDeApi } from './usuarios';
 import { headersDeAuth, manejarNoAutorizado } from './sesion';
+import { errorSinConexion, leerConReintentos } from './conexion';
 
 /** URL base del backend. Se puede pisar con la variable de entorno VITE_API_URL. */
 const URL_API = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
@@ -43,11 +44,7 @@ export async function crearCarga(datos) {
     });
   } catch {
     // El servidor no respondió (apagado, sin red, CORS bloqueado).
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -58,9 +55,9 @@ export async function crearCarga(datos) {
   }
 
   if (!respuesta.ok) {
-    // Un 401 significa que el token falta, vencio o dejo de servir:
-    // se limpia la sesion y se vuelve al login.
-    manejarNoAutorizado(respuesta.status);
+    // Si el token dejó de servir o la cuenta está dada de baja,
+    // se limpia la sesión y se vuelve al login.
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -104,11 +101,7 @@ export async function editarCarga(id, datos) {
     });
   } catch {
     // El servidor no respondió (apagado, sin red, CORS bloqueado).
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -119,9 +112,9 @@ export async function editarCarga(id, datos) {
   }
 
   if (!respuesta.ok) {
-    // Un 401 significa que el token falta, vencio o dejo de servir:
-    // se limpia la sesion y se vuelve al login.
-    manejarNoAutorizado(respuesta.status);
+    // Si el token dejó de servir o la cuenta está dada de baja,
+    // se limpia la sesión y se vuelve al login.
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -140,13 +133,15 @@ export async function editarCarga(id, datos) {
 /**
  * GET /cargas (HU 2.5 - GIANNA) — lista las cargas registradas.
  *
- * Los tres filtros son opcionales y combinables entre sí. El que llega vacío no
+ * Los filtros son opcionales y combinables entre sí. El que llega vacío no
  * se manda como query param.
  *
  * @param {object} [filtros]
  * @param {string} [filtros.estado]  - `estado_actual` exacto ("disponible", "publicada", ...).
  * @param {string} [filtros.fecha]   - fecha exacta en formato AAAA-MM-DD.
  * @param {string} [filtros.destino_provincia] - id de provincia de destino (2 dígitos).
+ * @param {string} [filtros.creada_desde] - cargas creadas desde ese día (AAAA-MM-DD), incluido.
+ * @param {string} [filtros.creada_hasta] - cargas creadas hasta ese día (AAAA-MM-DD), incluido.
  * @param {object} [opciones]
  * @param {AbortSignal} [opciones.signal] - para cancelar el pedido si se dispara otro antes.
  * @returns {Promise<object[]>} las cargas que cumplen los filtros; `[]` si ninguna coincide.
@@ -154,27 +149,62 @@ export async function editarCarga(id, datos) {
  * @throws {ErrorDeApi} si el backend rechaza un filtro (400) o falla (500, sin conexión).
  */
 export async function listarCargas(filtros = {}, opciones = {}) {
+  const cuerpo = await pedirCargas(filtros, null, opciones);
+  return Array.isArray(cuerpo) ? cuerpo : [];
+}
+
+/**
+ * GET /cargas?pagina=N — una página del listado, de a 20 (los mismos filtros
+ * que `listarCargas`). Es la que usa la pantalla de Cargas; los paneles de
+ * inicio, que sólo cuentan, siguen usando `listarCargas`.
+ *
+ * @param {object} filtros - los mismos que `listarCargas`.
+ * @param {number} pagina - desde 1.
+ * @param {object} [opciones]
+ * @param {AbortSignal} [opciones.signal]
+ * @returns {Promise<{cargas: object[], total: number, pagina: number, por_pagina: number}>}
+ *   `cargas` vacío si la página pasa de la última; `total` igual dice cuántas hay.
+ * @throws {DOMException} `AbortError` si se canceló el pedido.
+ * @throws {ErrorDeApi} si el backend rechaza un filtro o la página (400) o falla.
+ */
+export async function listarCargasPaginadas(filtros, pagina, opciones = {}) {
+  const cuerpo = await pedirCargas(filtros, pagina, opciones);
+  return {
+    cargas: Array.isArray(cuerpo?.cargas) ? cuerpo.cargas : [],
+    total: Number(cuerpo?.total) || 0,
+    pagina: Number(cuerpo?.pagina) || pagina,
+    por_pagina: Number(cuerpo?.por_pagina) || 0,
+  };
+}
+
+/**
+ * El pedido a `GET /cargas` que comparten `listarCargas` y
+ * `listarCargasPaginadas`.
+ *
+ * @param {object} filtros
+ * @param {number|null} pagina - null para pedir todas (sin paginar).
+ * @param {{signal?: AbortSignal}} opciones
+ * @returns {Promise<any>} el cuerpo de la respuesta.
+ */
+async function pedirCargas(filtros, pagina, opciones) {
   const params = new URLSearchParams();
-  for (const clave of ['estado', 'fecha', 'destino_provincia']) {
+  for (const clave of ['estado', 'fecha', 'destino_provincia', 'creada_desde', 'creada_hasta']) {
     const valor = String(filtros[clave] ?? '').trim();
     if (valor) params.set(clave, valor);
   }
+  if (pagina !== null) params.set('pagina', String(pagina));
   const consulta = params.toString();
 
   let respuesta;
   try {
-    respuesta = await fetch(`${URL_API}/cargas${consulta ? `?${consulta}` : ''}`, {
+    respuesta = await leerConReintentos(`${URL_API}/cargas${consulta ? `?${consulta}` : ''}`, {
       headers: { ...headersDeAuth() },
       signal: opciones.signal,
     });
   } catch (error) {
     // Un pedido cancelado no es un error a mostrar: lo maneja quien llamó.
     if (error?.name === 'AbortError') throw error;
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -185,9 +215,9 @@ export async function listarCargas(filtros = {}, opciones = {}) {
   }
 
   if (!respuesta.ok) {
-    // Un 401 significa que el token falta, vencio o dejo de servir:
-    // se limpia la sesion y se vuelve al login.
-    manejarNoAutorizado(respuesta.status);
+    // Si el token dejó de servir o la cuenta está dada de baja,
+    // se limpia la sesión y se vuelve al login.
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -195,7 +225,7 @@ export async function listarCargas(filtros = {}, opciones = {}) {
     throw new ErrorDeApi(mensaje, null, respuesta.status);
   }
 
-  return Array.isArray(cuerpo) ? cuerpo : [];
+  return cuerpo;
 }
 
 /**
@@ -215,17 +245,13 @@ export async function listarCargas(filtros = {}, opciones = {}) {
 export async function obtenerCarga(id, opciones = {}) {
   let respuesta;
   try {
-    respuesta = await fetch(`${URL_API}/cargas/${encodeURIComponent(id)}`, {
+    respuesta = await leerConReintentos(`${URL_API}/cargas/${encodeURIComponent(id)}`, {
       headers: { ...headersDeAuth() },
       signal: opciones.signal,
     });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -236,9 +262,9 @@ export async function obtenerCarga(id, opciones = {}) {
   }
 
   if (!respuesta.ok) {
-    // Un 401 significa que el token falta, vencio o dejo de servir:
-    // se limpia la sesion y se vuelve al login.
-    manejarNoAutorizado(respuesta.status);
+    // Si el token dejó de servir o la cuenta está dada de baja,
+    // se limpia la sesión y se vuelve al login.
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -269,17 +295,13 @@ export async function obtenerCarga(id, opciones = {}) {
 export async function obtenerHistorialCarga(id, opciones = {}) {
   let respuesta;
   try {
-    respuesta = await fetch(`${URL_API}/cargas/${encodeURIComponent(id)}/historial`, {
+    respuesta = await leerConReintentos(`${URL_API}/cargas/${encodeURIComponent(id)}/historial`, {
       headers: { ...headersDeAuth() },
       signal: opciones.signal,
     });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -290,9 +312,9 @@ export async function obtenerHistorialCarga(id, opciones = {}) {
   }
 
   if (!respuesta.ok) {
-    // Un 401 significa que el token falta, vencio o dejo de servir:
-    // se limpia la sesion y se vuelve al login.
-    manejarNoAutorizado(respuesta.status);
+    // Si el token dejó de servir o la cuenta está dada de baja,
+    // se limpia la sesión y se vuelve al login.
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -324,11 +346,7 @@ export async function recalcularKmCarga(id) {
       headers: { ...headersDeAuth() },
     });
   } catch {
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -339,7 +357,7 @@ export async function recalcularKmCarga(id) {
   }
 
   if (!respuesta.ok) {
-    manejarNoAutorizado(respuesta.status);
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -375,11 +393,7 @@ export async function cambiarEstadoCarga(id, estado) {
       body: JSON.stringify({ estado }),
     });
   } catch {
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -390,7 +404,7 @@ export async function cambiarEstadoCarga(id, estado) {
   }
 
   if (!respuesta.ok) {
-    manejarNoAutorizado(respuesta.status);
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -425,11 +439,7 @@ export async function cancelarCarga(id) {
       headers: { ...headersDeAuth() },
     });
   } catch {
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -440,9 +450,9 @@ export async function cancelarCarga(id) {
   }
 
   if (!respuesta.ok) {
-    // Un 401 significa que el token falta, vencio o dejo de servir:
-    // se limpia la sesion y se vuelve al login.
-    manejarNoAutorizado(respuesta.status);
+    // Si el token dejó de servir o la cuenta está dada de baja,
+    // se limpia la sesión y se vuelve al login.
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -473,11 +483,7 @@ export async function postularACarga(idCarga) {
       headers: { ...headersDeAuth() },
     });
   } catch (error) {
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -488,7 +494,7 @@ export async function postularACarga(idCarga) {
   }
 
   if (!respuesta.ok) {
-    manejarNoAutorizado(respuesta.status);
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -506,13 +512,13 @@ export async function postularACarga(idCarga) {
 export async function obtenerMisPostulaciones(opciones = {}) {
   let respuesta;
   try {
-    respuesta = await fetch(`${URL_API}/postulaciones/mis-postulaciones`, {
+    respuesta = await leerConReintentos(`${URL_API}/postulaciones/mis-postulaciones`, {
       headers: { ...headersDeAuth() },
       signal: opciones.signal,
     });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ErrorDeApi('No se pudo conectar con el servidor.', null, 0);
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -523,7 +529,7 @@ export async function obtenerMisPostulaciones(opciones = {}) {
   }
 
   if (!respuesta.ok) {
-    manejarNoAutorizado(respuesta.status);
+    manejarNoAutorizado(respuesta.status, cuerpo);
     throw new ErrorDeApi(cuerpo?.message ?? 'Error inesperado.', null, respuesta.status);
   }
 
@@ -548,17 +554,13 @@ export async function obtenerMisPostulaciones(opciones = {}) {
 export async function listarPostulantes(idCarga, opciones = {}) {
   let respuesta;
   try {
-    respuesta = await fetch(`${URL_API}/cargas/${encodeURIComponent(idCarga)}/postulaciones`, {
+    respuesta = await leerConReintentos(`${URL_API}/cargas/${encodeURIComponent(idCarga)}/postulaciones`, {
       headers: { ...headersDeAuth() },
       signal: opciones.signal,
     });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -569,7 +571,7 @@ export async function listarPostulantes(idCarga, opciones = {}) {
   }
 
   if (!respuesta.ok) {
-    manejarNoAutorizado(respuesta.status);
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??

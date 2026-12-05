@@ -13,7 +13,7 @@
 .pg-card {
   container-type: inline-size;
   margin: 20px 0;
-  padding: 22px 24px;
+  padding: var(--relleno-tarjeta-grande);
   border: 2px solid var(--color-borde-suave);
   border-radius: var(--radio);
 }
@@ -116,7 +116,27 @@
   color: #fff;
 }
 
-/* Pasos que ya no van a ocurrir porque la carga se canceló antes. */
+/* Retiro vencido: el paso actual en ámbar con "!", como los avisos de
+   advertencia, y con el mismo halo que el paso actual. */
+.pg-paso--vencido .pg-paso__marca {
+  border-color: var(--color-advertencia);
+  background: var(--color-advertencia);
+  color: #fff;
+  box-shadow: 0 0 0 5px var(--color-advertencia-claro);
+}
+
+.pg-paso--vencido .pg-paso__nombre {
+  font-weight: 700;
+  color: var(--color-advertencia);
+}
+
+.pg-paso--vencido .pg-paso__momento {
+  font-weight: 600;
+  color: var(--color-advertencia);
+}
+
+/* Pasos que ya no van a ocurrir porque la carga se canceló antes (o que no
+   pueden ocurrir mientras el retiro esté vencido). */
 .pg-paso--anulado {
   opacity: 0.45;
 }
@@ -170,6 +190,14 @@
 
 .pg-ahora--cancelada {
   background: var(--color-peligro-claro);
+}
+
+.pg-ahora--vencida {
+  background: var(--color-advertencia-claro);
+}
+
+.pg-ahora--vencida .pg-ahora__titulo {
+  color: var(--color-advertencia);
 }
 
 .pg-ahora__titulo {
@@ -260,7 +288,7 @@
 
 .pg-error {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin: 22px 0 0;
   padding: 10px 14px;
@@ -311,7 +339,7 @@
 }
 
 .pg-aviso__deshacer {
-  min-height: 40px;
+  min-height: var(--area-tactil);
   padding: 0 12px;
   border: none;
   border-radius: var(--radio-chico);
@@ -346,8 +374,27 @@
   }
 }
 
+/* Al irse se desvanece y baja un poco, el camino inverso de cuando entra.
+   Un poco más lento que la entrada: lo que se va no tiene que llamar la
+   atención, y así se alcanza a ver que se fue. */
+.pg-aviso--sale {
+  animation: pg-aviso-sale 260ms ease-in forwards;
+}
+
+@keyframes pg-aviso-sale {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .pg-aviso {
+  .pg-aviso,
+  .pg-aviso--sale {
     animation: none;
   }
 }

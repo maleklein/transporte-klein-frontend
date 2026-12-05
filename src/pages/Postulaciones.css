@@ -5,13 +5,13 @@
    ========================================================================== */
 
 .pos-contenido {
-  max-width: 800px;
+  max-width: var(--ancho-medio);
   margin: 0 auto;
-  padding: 28px;
+  padding: var(--margen-pagina);
 }
 
 .pos-titulo {
-  margin: 4px 0 20px;
+  margin: 0 0 24px;
   font-size: var(--texto-titulo);
   color: var(--color-primario);
 }
@@ -30,18 +30,6 @@
   padding: 0;
   border: none;
   text-align: left;
-}
-
-.pos-aviso-error {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
-  border: 2px solid var(--color-peligro);
-  border-radius: var(--radio-chico);
-  background: var(--color-peligro-claro);
-  color: var(--color-peligro-oscuro);
-  font-weight: 600;
 }
 
 .pos-grupo + .pos-grupo {
@@ -71,7 +59,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 18px 20px;
+  padding: var(--relleno-tarjeta);
   border: 2px solid var(--color-borde-suave);
   border-radius: var(--radio);
   background: var(--color-fondo);
@@ -96,7 +84,7 @@
 
 .pos-card-tipo {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   font-size: var(--texto-label);
   color: var(--color-texto);
@@ -132,10 +120,21 @@
 
 .pos-card-dato {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 8px;
   margin: 0;
+}
+
+/* Excepción a "ícono en el primer renglón": en la ruta, el ícono queda
+   centrado con el texto aunque ocupe varios renglones, como en Cargas. */
+.pos-card-dato--ruta {
+  align-items: center;
+}
+
+.pos-card-dato.pos-card-dato--ruta > svg {
+  top: 0;
+  translate: none;
 }
 
 .pos-card-dato svg {

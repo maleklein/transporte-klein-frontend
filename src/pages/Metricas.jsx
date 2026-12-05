@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -9,17 +9,20 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useLocation } from 'react-router-dom';
 import BarraSuperior from '../components/BarraSuperior';
+import MigasDePan from '../components/MigasDePan';
 import { IconoAlerta, IconoGrafico } from '../components/Iconos';
+import SelectorPeriodo from '../components/SelectorPeriodo';
 import { obtenerMetricas } from '../api/metricas';
 import { ErrorDeApi } from '../api/usuarios';
 import { evitarFoco } from '../utils/formulario';
 import { formatearFecha } from '../utils/carga';
 import { etiquetaEstado, sufijoEstado } from '../utils/estadosCarga';
+import { destinoVolver } from '../utils/volver';
+import { useAvisoSinConexion } from '../components/contextoConexion';
+import './DetalleCarga.css';
 import './Metricas.css';
-
-/** Cuántos días para atrás, contando hoy, arma el rango por defecto. */
-const DIAS_RANGO_POR_DEFECTO = 30;
 
 /** Orden fijo en el que se muestran los estados en el gráfico de barras. */
 const ORDEN_ESTADOS = ['disponible', 'pendiente', 'aceptada', 'en_viaje', 'entregada', 'cancelada'];
@@ -39,46 +42,32 @@ const COLOR_POR_SUFIJO = {
 };
 
 /**
- * Arma una fecha AAAA-MM-DD a partir de los getters locales de `Date` (no de
- * `toISOString`, que convierte a UTC y podría correr el día según la zona
- * horaria del navegador).
- *
- * @param {Date} fecha - fecha de referencia, ya en hora local.
- * @returns {string} la fecha en formato AAAA-MM-DD.
+ * Franja que marca la barra bajo el mouse. Sin esto, Recharts usa un gris
+ * (#ccc) muy fuerte: va el celeste del sistema (--color-primario-claro). Es un
+ * color fijo porque Recharts lo pone como atributo del SVG, que no lee
+ * variables de CSS.
  */
-function aFechaLocal(fecha) {
-  const dosDigitos = (numero) => String(numero).padStart(2, '0');
-  return `${fecha.getFullYear()}-${dosDigitos(fecha.getMonth() + 1)}-${dosDigitos(fecha.getDate())}`;
-}
+const CURSOR_GRAFICO = { fill: '#E8EFF6' };
 
 /**
- * Calcula el período por defecto: los últimos 30 días, incluido hoy, en hora
- * local del navegador.
+ * Margen de los dos gráficos: el mismo en los dos, para que sus ejes Y queden
+ * alineados uno debajo del otro. En angosto deja lugar a la izquierda para el
+ * primer nombre inclinado de "Cargas por estado" ("Disponible").
  *
- * @returns {{fechaDesde: string, fechaHasta: string}}
+ * @param {boolean} angosto
+ * @returns {{ top: number, right: number, left: number, bottom: number }}
  */
-function calcularPeriodoPorDefecto() {
-  const hoy = new Date();
-  const desde = new Date(hoy);
-  desde.setDate(hoy.getDate() - (DIAS_RANGO_POR_DEFECTO - 1));
-  return { fechaDesde: aFechaLocal(desde), fechaHasta: aFechaLocal(hoy) };
-}
+const MARGEN_GRAFICO = (angosto) => ({ top: 8, right: 8, left: angosto ? 28 : 0, bottom: 8 });
 
 /**
- * Valida el rango de fechas elegido antes de consultar al backend.
- *
- * @param {string} fechaDesde
- * @param {string} fechaHasta
- * @returns {string} el mensaje de error a mostrar, o cadena vacía si el rango es válido.
+ * Capa de la cuadrícula: entre la franja del mouse (200) y las barras (300).
+ * Por defecto va debajo de todo (-100) y la franja la tapaba; así las líneas
+ * punteadas se siguen viendo sobre el celeste.
  */
-function validarPeriodo(fechaDesde, fechaHasta) {
-  if (!fechaDesde || !fechaHasta) return 'Completá las dos fechas.';
-  // Las fechas vienen en formato AAAA-MM-DD: comparar como texto alcanza.
-  if (fechaDesde > fechaHasta) {
-    return 'La fecha "Desde" no puede ser posterior a la fecha "Hasta".';
-  }
-  return '';
-}
+const CAPA_CUADRICULA = 250;
+
+/** Sin período: todos los tiempos. Es el que se ve al entrar y el que deja la ×. */
+const TODOS_LOS_TIEMPOS = { fechaDesde: '', fechaHasta: '' };
 
 /**
  * Da formato legible a un tiempo en horas: "6 h" si es menos de un día,
@@ -119,25 +108,33 @@ function formatearPorcentaje(tasa) {
  * una guarda de ruta propia: mismo criterio que el resto de las pantallas de
  * administrador del proyecto).
  *
- * Por defecto consulta los últimos 30 días en hora local del navegador. El
- * selector de rango no vuelve a consultar en cada tecla: hay que completar
- * las dos fechas y apretar "Aplicar"; antes de pedir valida que estén
- * completas y que "Desde" no sea posterior a "Hasta". Al entrar a la
- * pantalla siempre vuelve a pedir el período por defecto, sin cachear lo de
- * una visita anterior.
+ * Al entrar muestra "Todos los tiempos": desde el primer movimiento del
+ * sistema hasta hoy. El período se elige en un solo calendario
+ * (`SelectorPeriodo`, el mismo del filtro "Creada" de Cargas): con un acceso
+ * rápido o marcando el primer y el último día y apretando "Aplicar" en el
+ * panel. Con un período elegido, el campo se marca como filtro aplicado y su ×
+ * vuelve a "Todos los tiempos". Cada cambio vuelve a pedir las métricas; como
+ * el calendario marca los dos extremos en orden, no hay un período al revés
+ * que validar. Al entrar a la pantalla siempre vuelve a "Todos los tiempos",
+ * sin cachear lo de una visita anterior.
  *
  * @returns {JSX.Element}
  */
 export default function Metricas() {
-  const [periodoInicial] = useState(calcularPeriodoPorDefecto);
+  // Desde dónde se llegó, para las migas y la flecha del celular (desde la
+  // barra superior no hay a dónde volver).
+  const destino = destinoVolver(useLocation(), null);
+  // Pantalla angosta (celular): el gráfico de estados inclina los nombres.
+  const [angosto, setAngosto] = useState(() => window.matchMedia('(max-width: 600px)').matches);
+  useEffect(() => {
+    const consulta = window.matchMedia('(max-width: 600px)');
+    const alCambiar = (evento) => setAngosto(evento.matches);
+    consulta.addEventListener('change', alCambiar);
+    return () => consulta.removeEventListener('change', alCambiar);
+  }, []);
 
-  // Lo que el usuario está escribiendo en los campos de fecha.
-  const [desdeTexto, setDesdeTexto] = useState(periodoInicial.fechaDesde);
-  const [hastaTexto, setHastaTexto] = useState(periodoInicial.fechaHasta);
-  const [errorValidacion, setErrorValidacion] = useState('');
-
-  // El período efectivamente aplicado: el que dispara el pedido a GET /metricas.
-  const [periodo, setPeriodo] = useState(periodoInicial);
+  // El período elegido: cada cambio dispara el pedido a GET /metricas.
+  const [periodo, setPeriodo] = useState(TODOS_LOS_TIEMPOS);
   // Se incrementa para volver a pedir el mismo período (botón "Reintentar"),
   // mismo recurso que `versionHistorial` en DetalleCarga.jsx.
   const [intentoRecarga, setIntentoRecarga] = useState(0);
@@ -146,6 +143,10 @@ export default function Metricas() {
   // 'cargando' | 'ok' | 'error'
   const [estadoPantalla, setEstadoPantalla] = useState('cargando');
   const [mensajeError, setMensajeError] = useState('');
+  // Sin conexión, la primera carga pasa a la pantalla de "Sin conexión"; si
+  // falla al cambiar el período, se avisa acá y los filtros quedan como estaban.
+  const yaCargoRef = useRef(false);
+  const avisarSiFaltaConexion = useAvisoSinConexion();
 
   useEffect(() => {
     const controlador = new AbortController();
@@ -156,10 +157,12 @@ export default function Metricas() {
       .then((datos) => {
         setMetricas(datos);
         setEstadoPantalla('ok');
+        yaCargoRef.current = true;
       })
       .catch((error) => {
         // El pedido se canceló porque se disparó otro: no es un error real.
         if (error?.name === 'AbortError') return;
+        if (!yaCargoRef.current && avisarSiFaltaConexion(error)) return;
         setMensajeError(
           error instanceof ErrorDeApi
             ? error.message
@@ -169,20 +172,7 @@ export default function Metricas() {
       });
 
     return () => controlador.abort();
-  }, [periodo, intentoRecarga]);
-
-  /**
-   * Valida el rango elegido y, si es válido, lo aplica (lo que dispara el
-   * pedido a `GET /metricas`). Si no, deja el mensaje inline y no consulta.
-   *
-   * @returns {void}
-   */
-  const aplicar = () => {
-    const mensaje = validarPeriodo(desdeTexto, hastaTexto);
-    setErrorValidacion(mensaje);
-    if (mensaje) return;
-    setPeriodo({ fechaDesde: desdeTexto, fechaHasta: hastaTexto });
-  };
+  }, [periodo, intentoRecarga, avisarSiFaltaConexion]);
 
   /** Vuelve a pedir el mismo período, tras un error de red o de servidor. */
   const reintentar = () => setIntentoRecarga((version) => version + 1);
@@ -203,9 +193,11 @@ export default function Metricas() {
 
   return (
     <>
-      <BarraSuperior />
+      <BarraSuperior volver={destino} />
 
       <main className="us-contenido">
+        <MigasDePan volver={destino} actual="Métricas" />
+
         <div className="us-encabezado">
           <h1 className="mt-titulo">
             <IconoGrafico width={26} height={26} />
@@ -214,59 +206,33 @@ export default function Metricas() {
         </div>
 
         <div className="mt-filtros">
-          <div className="mt-filtro">
-            <label className="ds-campo__label" htmlFor="mt-desde">
-              Desde
-            </label>
-            <input
-              id="mt-desde"
-              type="date"
-              className="ds-campo__input"
-              value={desdeTexto}
-              onChange={(evento) => setDesdeTexto(evento.target.value)}
-            />
-          </div>
-
-          <div className="mt-filtro">
-            <label className="ds-campo__label" htmlFor="mt-hasta">
-              Hasta
-            </label>
-            <input
-              id="mt-hasta"
-              type="date"
-              className="ds-campo__input"
-              value={hastaTexto}
-              onChange={(evento) => setHastaTexto(evento.target.value)}
-            />
-          </div>
-
-          <button
-            type="button"
-            className="ds-boton ds-boton--primario mt-aplicar"
-            onClick={aplicar}
-            onMouseDown={evitarFoco}
-          >
-            Aplicar
-          </button>
+          <SelectorPeriodo
+            id="mt-periodo"
+            etiqueta="Período"
+            className="mt-filtro"
+            desde={periodo.fechaDesde}
+            hasta={periodo.fechaHasta}
+            alCambiar={({ desde, hasta }) => setPeriodo({ fechaDesde: desde, fechaHasta: hasta })}
+            textoVacio="Todos los tiempos"
+          />
         </div>
 
-        {errorValidacion && (
-          <p className="mt-error-validacion" role="alert">
-            <IconoAlerta width={18} height={18} />
-            {errorValidacion}
-          </p>
-        )}
-
+        {/* Las fechas que usó el backend: con todos los tiempos, desde el primer
+            movimiento del sistema. */}
         <p className="mt-periodo">
-          Del {formatearFecha(periodo.fechaDesde)} al {formatearFecha(periodo.fechaHasta)}
+          {metricas?.periodo
+            ? `Del ${formatearFecha(metricas.periodo.fecha_desde)} al ${formatearFecha(metricas.periodo.fecha_hasta)}`
+            : '\u00a0'}
         </p>
 
         {estadoPantalla === 'cargando' && <p className="mt-mensaje">Cargando métricas...</p>}
 
         {estadoPantalla === 'error' && (
-          <div className="mt-aviso-error" role="alert">
-            <IconoAlerta width={22} height={22} />
-            <span className="mt-aviso-error__texto">{mensajeError}</span>
+          <div className="ds-aviso ds-aviso--error mt-aviso-error" role="alert">
+            <span className="mt-aviso-error__texto">
+              <IconoAlerta width={22} height={22} />
+              <span>{mensajeError}</span>
+            </span>
             <button
               type="button"
               className="ds-boton ds-boton--secundario"
@@ -322,11 +288,21 @@ export default function Metricas() {
               <section className="mt-grafico-card">
                 <h2 className="mt-grafico-card__titulo">Cargas por estado</h2>
                 <ResponsiveContainer width="100%" height={280}>
-                  <BarChart data={datosPorEstado} margin={{ top: 8, right: 8, left: 0, bottom: 8 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#D5DBE3" />
-                    <XAxis dataKey="etiqueta" tick={{ fontSize: 13, fill: '#4A5568' }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 13, fill: '#4A5568' }} />
-                    <Tooltip formatter={(valor) => [valor, 'Cargas']} />
+                  <BarChart data={datosPorEstado} margin={MARGEN_GRAFICO(angosto)}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#D5DBE3" zIndex={CAPA_CUADRICULA} />
+                    {/* El eje Y ocupa sólo lo que necesitan sus números (`width="auto"`):
+                        con el ancho fijo de Recharts (60 px) quedaba un espacio en
+                        blanco a la izquierda que en el celular achicaba el gráfico. */}
+                    {/* En angosto, los nombres van inclinados: derechos no entraban
+                        y el gráfico escondía la mitad (Disponible, Aceptada...). */}
+                    <XAxis
+                      dataKey="etiqueta"
+                      interval={0}
+                      tick={{ fontSize: 13, fill: '#4A5568' }}
+                      {...(angosto ? { angle: -35, textAnchor: 'end', height: 70 } : {})}
+                    />
+                    <YAxis width="auto" allowDecimals={false} tick={{ fontSize: 13, fill: '#4A5568' }} />
+                    <Tooltip cursor={CURSOR_GRAFICO} formatter={(valor) => [valor, 'Cargas']} />
                     <Bar dataKey="cantidad" radius={[6, 6, 0, 0]}>
                       {datosPorEstado.map((fila) => (
                         <Cell key={fila.estado} fill={fila.color} />
@@ -338,13 +314,17 @@ export default function Metricas() {
 
               <section className="mt-grafico-card">
                 <h2 className="mt-grafico-card__titulo">Entregas por semana</h2>
-                {datosPorSemana.length > 0 ? (
+                {/* El backend manda todas las semanas del período, también las de
+                    0 entregas: sin ninguna entrega se muestra el mensaje en lugar
+                    de un gráfico con todas las barras en cero. */}
+                {datosPorSemana.some((fila) => fila.cantidad > 0) ? (
                   <ResponsiveContainer width="100%" height={280}>
-                    <BarChart data={datosPorSemana} margin={{ top: 8, right: 8, left: 0, bottom: 8 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#D5DBE3" />
+                    <BarChart data={datosPorSemana} margin={MARGEN_GRAFICO(angosto)}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#D5DBE3" zIndex={CAPA_CUADRICULA} />
                       <XAxis dataKey="etiquetaCorta" tick={{ fontSize: 13, fill: '#4A5568' }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 13, fill: '#4A5568' }} />
+                      <YAxis width="auto" allowDecimals={false} tick={{ fontSize: 13, fill: '#4A5568' }} />
                       <Tooltip
+                        cursor={CURSOR_GRAFICO}
                         labelFormatter={(_, payload) =>
                           payload?.[0]
                             ? `Semana del ${formatearFecha(payload[0].payload.semana_inicio)}`

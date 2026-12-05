@@ -1,0 +1,164 @@
+/* Selector de período (filtro "Creada" de Cargas y "Período" de Métricas):
+   campo con forma de desplegable y un panel con accesos rápidos y un
+   calendario de rango (react-day-picker). */
+
+.sp {
+  position: relative;
+}
+
+/* El campo es un botón con la misma forma y flecha que los desplegables. */
+.sp-campo {
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-campo--vacio {
+  color: #6B7280;
+}
+
+.sp-panel {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 12px;
+  border: 2px solid var(--color-borde-suave);
+  border-radius: var(--radio);
+  background: var(--color-fondo);
+  box-shadow: 0 10px 30px rgba(31, 78, 121, 0.18);
+}
+
+/* --- Accesos rápidos ---------------------------------------------------- */
+
+.sp-accesos {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 160px;
+  margin: 0;
+  padding: 0 12px 0 0;
+  border-right: 2px solid var(--color-borde-suave);
+  list-style: none;
+}
+
+.sp-acceso {
+  width: 100%;
+  min-height: var(--area-tactil);
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--radio-chico);
+  background: transparent;
+  color: var(--color-texto);
+  font-family: var(--fuente);
+  font-size: var(--texto-base);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sp-acceso--elegido {
+  background: var(--color-primario-claro);
+  color: var(--color-primario);
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  .sp-acceso:hover {
+    background: var(--color-primario);
+    color: #fff;
+  }
+}
+
+.sp-acceso:focus-visible {
+  outline: 3px solid var(--color-primario);
+  outline-offset: 1px;
+}
+
+/* --- Calendario ----------------------------------------------------------- */
+
+.sp-calendario {
+  display: flex;
+  flex-direction: column;
+  padding-left: 8px;
+}
+
+.sp-resumen {
+  min-height: 1.5em;
+  margin: 8px 0 0;
+  font-size: var(--texto-ayuda);
+  color: var(--color-texto-suave);
+}
+
+.sp-acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sp-boton {
+  min-height: var(--area-tactil);
+  padding: 8px 16px;
+  font-size: var(--texto-ayuda);
+}
+
+/* Dos filtros por fila: "Creada" queda en la columna derecha, así que el
+   panel se abre hacia la izquierda para no salirse de la pantalla. */
+@media (max-width: 1060px) and (min-width: 721px) {
+  .cg-filtros .sp-panel {
+    left: auto;
+    right: 0;
+  }
+}
+
+/* Celular: el panel ocupa el ancho del filtro, con los accesos como botones
+   arriba del calendario. */
+@media (max-width: 720px) {
+  /* Del ancho del campo; el calendario se estira hasta los bordes. */
+  .sp-panel {
+    left: 0;
+    right: 0;
+    padding: 10px;
+    flex-direction: column;
+    gap: 12px;
+    width: auto;
+    max-width: none;
+  }
+
+  .sp-accesos {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    min-width: 0;
+    padding: 0 0 12px;
+    border-right: none;
+    border-bottom: 2px solid var(--color-borde-suave);
+  }
+
+  .sp-acceso {
+    padding: 8px 2px;
+    white-space: nowrap;
+    letter-spacing: -0.01em;
+    border: 2px solid var(--color-borde-suave);
+    text-align: center;
+    font-size: var(--texto-ayuda);
+  }
+
+  .sp-calendario {
+    padding-left: 0;
+  }
+
+  .sp-acciones {
+    align-self: stretch;
+  }
+
+  .sp-boton {
+    flex: 1;
+  }
+}

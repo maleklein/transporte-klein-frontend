@@ -4,21 +4,14 @@
  */
 
 import { headersDeAuth, manejarNoAutorizado } from './sesion';
+import { ErrorDeApi } from './errores';
+import { errorSinConexion, leerConReintentos } from './conexion';
 
 const URL_API = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
 
-/**
- * Error de la API. Guarda a qué campo del formulario corresponde el mensaje,
- * para poder mostrarlo debajo del input que lo causó.
- */
-export class ErrorDeApi extends Error {
-  constructor(mensaje, campo = null, estado = 0) {
-    super(mensaje);
-    this.name = 'ErrorDeApi';
-    this.campo = campo;
-    this.estado = estado;
-  }
-}
+// `ErrorDeApi` se define en errores.js; se sigue exportando desde acá porque
+// es de donde lo importa el resto de la app.
+export { ErrorDeApi };
 
 /**
  * El backend responde 400 con un único texto: { "message": "..." }.
@@ -65,11 +58,7 @@ export async function crearUsuario(datos) {
     });
   } catch {
     // El servidor no respondió (apagado, sin red, CORS bloqueado).
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   // Algunas respuestas de error pueden no traer JSON válido.
@@ -81,9 +70,9 @@ export async function crearUsuario(datos) {
   }
 
   if (!respuesta.ok) {
-    // Un 401 significa que el token falta, vencio o dejo de servir:
-    // se limpia la sesion y se vuelve al login.
-    manejarNoAutorizado(respuesta.status);
+    // Si el token dejó de servir o la cuenta está dada de baja,
+    // se limpia la sesión y se vuelve al login.
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -121,17 +110,13 @@ export async function listarUsuarios(filtros = {}, opciones = {}) {
 
   let respuesta;
   try {
-    respuesta = await fetch(`${URL_API}/usuarios${consulta ? `?${consulta}` : ''}`, {
+    respuesta = await leerConReintentos(`${URL_API}/usuarios${consulta ? `?${consulta}` : ''}`, {
       headers: { ...headersDeAuth() },
       signal: opciones.signal,
     });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -142,9 +127,9 @@ export async function listarUsuarios(filtros = {}, opciones = {}) {
   }
 
   if (!respuesta.ok) {
-    // Un 401 significa que el token falta, vencio o dejo de servir:
-    // se limpia la sesion y se vuelve al login.
-    manejarNoAutorizado(respuesta.status);
+    // Si el token dejó de servir o la cuenta está dada de baja,
+    // se limpia la sesión y se vuelve al login.
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??
@@ -156,11 +141,58 @@ export async function listarUsuarios(filtros = {}, opciones = {}) {
 }
 
 /**
- * PUT /usuarios/:id (HU 1.2) — edita nombre, apellido, email y estado de un
- * usuario existente (y, si es camionero, sus datos de vehículo).
+ * GET /usuarios/:id (HU 1.3) — un usuario, con los mismos datos que su fila en
+ * `GET /usuarios`. Lo usan la ficha y la edición, que así tienen su propia
+ * dirección (`/usuarios/12`), se pueden recargar y siempre muestran lo que hay
+ * en la base.
  *
- * El backend rechaza con 400 si el payload incluye `dni`, `rol` o `contraseña`:
- * esos campos no se pueden tocar desde este endpoint.
+ * @param {number|string} id - id del usuario.
+ * @param {object} [opciones]
+ * @param {AbortSignal} [opciones.signal] - para cancelar el pedido si se sale de la pantalla.
+ * @returns {Promise<object>} el usuario.
+ * @throws {DOMException} `AbortError` si se canceló el pedido.
+ * @throws {ErrorDeApi} 404 si no existe ("Usuario no encontrado"), 400 si el id no es
+ *   numérico, o error inesperado / sin conexión.
+ */
+export async function obtenerUsuario(id, opciones = {}) {
+  let respuesta;
+  try {
+    respuesta = await leerConReintentos(`${URL_API}/usuarios/${encodeURIComponent(id)}`, {
+      headers: { ...headersDeAuth() },
+      signal: opciones.signal,
+    });
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
+    throw errorSinConexion();
+  }
+
+  let cuerpo = null;
+  try {
+    cuerpo = await respuesta.json();
+  } catch {
+    cuerpo = null;
+  }
+
+  if (!respuesta.ok) {
+    // Si el token dejó de servir o la cuenta está dada de baja,
+    // se limpia la sesión y se vuelve al login.
+    manejarNoAutorizado(respuesta.status, cuerpo);
+    const mensaje =
+      cuerpo?.message ??
+      cuerpo?.error ??
+      `Ocurrió un error inesperado (código ${respuesta.status}).`;
+    throw new ErrorDeApi(mensaje, null, respuesta.status);
+  }
+
+  return cuerpo;
+}
+
+/**
+ * PUT /usuarios/:id (HU 1.2) — edita nombre, apellido, DNI, email y estado de
+ * un usuario existente (y, si es camionero, sus datos de vehículo).
+ *
+ * El backend rechaza con 400 si el payload incluye `rol` o `contraseña`: esos
+ * campos no se pueden tocar desde este endpoint.
  *
  * @param {number} idUsuario - id del usuario a editar.
  * @param {object} datos - `{ nombre, apellido, email, estado, ubicacion?, tipo_vehiculo?, capacidad_kg? }`.
@@ -177,11 +209,7 @@ export async function editarUsuario(idUsuario, datos) {
       body: JSON.stringify(datos),
     });
   } catch {
-    throw new ErrorDeApi(
-      'No se pudo conectar con el servidor. Verificá que el sistema esté encendido e intentá de nuevo.',
-      null,
-      0,
-    );
+    throw errorSinConexion();
   }
 
   let cuerpo = null;
@@ -192,9 +220,9 @@ export async function editarUsuario(idUsuario, datos) {
   }
 
   if (!respuesta.ok) {
-    // Un 401 significa que el token falta, vencio o dejo de servir:
-    // se limpia la sesion y se vuelve al login.
-    manejarNoAutorizado(respuesta.status);
+    // Si el token dejó de servir o la cuenta está dada de baja,
+    // se limpia la sesión y se vuelve al login.
+    manejarNoAutorizado(respuesta.status, cuerpo);
     const mensaje =
       cuerpo?.message ??
       cuerpo?.error ??

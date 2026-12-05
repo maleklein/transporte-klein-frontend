@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { IconoAlerta, IconoCerrar, IconoCheck } from './Iconos';
+import { IconoAlerta, IconoCalendario, IconoCerrar, IconoCheck } from './Iconos';
 import { ErrorDeApi } from '../api/usuarios';
 import { formatearFechaLarga, formatearMarcaCorta } from '../utils/carga';
 import { evitarFoco } from '../utils/formulario';
@@ -12,6 +12,7 @@ import {
   requiereConfirmacion,
   transicionesDesde,
 } from '../utils/estadosCarga';
+import { esErrorDeConexion, textoSinConexion } from '../utils/conexion';
 import './ProgresoCarga.css';
 
 /**
@@ -33,8 +34,8 @@ const TEXTOS = Object.freeze({
     detalle: 'Los transportistas ya la pueden ver. Cuando se postule el primero, pasa sola a pendiente.',
     // Sin botón: a "pendiente" la lleva la primera postulación (HU 4).
     accion: null,
-    // A "disponible" sólo se llega volviendo atrás, y ese aviso se arma con el
-    // nombre del estado, así que acá no hace falta.
+    // A "disponible" no se llega con un cambio de estado (pendiente ya no
+    // vuelve atrás), así que nunca hace falta un aviso.
     aviso: null,
   },
   [ESTADOS.PENDIENTE]: {
@@ -58,7 +59,7 @@ const TEXTOS = Object.freeze({
   },
   [ESTADOS.ENTREGADA]: {
     titulo: 'Carga entregada',
-    detalle: 'Llegó a destino. No quedan más pasos.',
+    detalle: 'Llegó a destino. Si la marcaste por error, podés deshacer la entrega.',
     accion: null,
     aviso: 'Carga marcada como entregada',
   },
@@ -77,8 +78,8 @@ const TEXTOS = Object.freeze({
  * Textos de las transiciones que se confirman antes de aplicarse, por estado
  * destino. Son las dos que no se arreglan con un "Deshacer":
  *
- * - Marcar como entregada. No es destructiva pero sí definitiva —`entregada`
- *   es terminal por RN-01—.
+ * - Marcar como entregada. Se puede deshacer, pero cierra el viaje y habilita
+ *   las calificaciones, así que se pregunta antes.
  * - Volver de aceptada a pendiente, porque deshace la asignación (HU 6): la
  *   carga se queda sin camionero, y volver a aceptada pide asignarla de nuevo.
  *
@@ -90,7 +91,7 @@ const CONFIRMACIONES = Object.freeze({
   [ESTADOS.ENTREGADA]: {
     titulo: '¿Marcarla como entregada?',
     detalle:
-      'Entregada es el último paso: la carga no vuelve a estados anteriores y sus datos quedan como registro de lo que pasó. No se puede deshacer.',
+      'Entregada es el último paso: sus datos quedan como registro de lo que pasó y el administrador que la creó puede calificar al camionero. Si te equivocaste, después se puede deshacer.',
     confirmar: 'Sí, marcar entregada',
     volver: 'No, todavía no',
     aviso: 'Carga marcada como entregada',
@@ -158,10 +159,10 @@ function marcasPorEstado(eventos) {
  * recorrido muestra además cuándo se llegó a cada paso, así el administrador
  * ve el avance sin bajar hasta la bitácora.
  *
- * Las transiciones que se pueden deshacer (avanzar y volver) se aplican
- * directo y ofrecen "Deshacer" en un aviso temporal. Marcar como entregada,
- * que lleva a un estado final, pide confirmación en un recuadro dentro del
- * mismo componente y no ofrece vuelta atrás, porque no la tiene.
+ * La mayoría de las transiciones se aplican directo y ofrecen "Deshacer" en un
+ * aviso temporal. Marcar como entregada pide confirmación antes, en un recuadro
+ * dentro del mismo componente, porque cierra el viaje y habilita las
+ * calificaciones; igual se puede deshacer después, desde la misma pantalla.
  *
  * Cancelar la carga no se hace desde acá sino desde el botón del encabezado
  * de `DetalleCarga` (HU 2.4). Este bloque sólo muestra el resultado: el paso
@@ -176,9 +177,11 @@ function marcasPorEstado(eventos) {
  * @param {object[]} [props.eventos] - historial de cambios, más viejos primero, para las marcas de tiempo.
  * @param {function} [props.alCambiarEstado] - aplica la transición contra el backend; recibe el estado destino y puede lanzar `ErrorDeApi`. Sin esta prop el recorrido se muestra en modo lectura.
  * @param {function} [props.alAsignar] - abre la asignación de un camionero (HU 6). Es lo que hace el botón de avanzar desde "pendiente"; sin esta prop, ese botón no aparece.
+ * @param {{ titulo: string, detalle: string } | null} [props.textosVencido] - si la carga tiene el retiro vencido, el título y el detalle que reemplazan a los del estado (ver `textosRetiroVencido`): los camioneros ya no la ven, así que "esperando transportista" no sería cierto.
+ * @param {function} [props.alCambiarFecha] - con el retiro vencido, lleva a editar la carga para cambiarle la fecha; el progreso muestra el botón "Cambiar la fecha de retiro".
  * @returns {JSX.Element}
  */
-export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, alAsignar }) {
+export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, alAsignar, textosVencido = null, alCambiarFecha }) {
   const idBase = useId();
   const refRaiz = useRef(null);
   const refTemporizador = useRef(null);
@@ -196,6 +199,9 @@ export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, a
   // Aviso temporal: `{ texto, volverA }`. `volverA` es el estado al que
   // regresa "Deshacer", o null si ese cambio no se puede deshacer.
   const [aviso, setAviso] = useState(null);
+  // El aviso se está yendo: se desvanece y baja (`pg-aviso--sale`) y, al
+  // terminar la animación, se saca. Así no desaparece de golpe.
+  const [avisoSaliendo, setAvisoSaliendo] = useState(false);
 
   const puedeGestionar = typeof alCambiarEstado === 'function';
 
@@ -228,6 +234,9 @@ export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, a
 
   const marcas = marcasPorEstado(eventos);
   const cancelada = estado === ESTADOS.CANCELADA;
+  // Con el retiro vencido no puede avanzar hasta que le cambien la fecha.
+  const vencida = Boolean(textosVencido) && !cancelada;
+  const botonFecha = vencida && typeof alCambiarFecha === 'function';
 
   // De qué paso salió la carga al cancelarse, y cuándo. Sale de la bitácora:
   // el asiento de la cancelación guarda en `estado_anterior` el paso en el que
@@ -243,6 +252,7 @@ export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, a
   /** Corta la cuenta regresiva del aviso y lo saca de pantalla. */
   const cerrarAviso = () => {
     clearTimeout(refTemporizador.current);
+    setAvisoSaliendo(false);
     setAviso(null);
   };
 
@@ -254,7 +264,11 @@ export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, a
    */
   const programarCierre = (milisegundos) => {
     clearTimeout(refTemporizador.current);
-    refTemporizador.current = setTimeout(() => setAviso(null), milisegundos);
+    refTemporizador.current = setTimeout(() => {
+      // Sin animaciones (preferencia del sistema), no hay animationend que esperar.
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setAviso(null);
+      else setAvisoSaliendo(true);
+    }, milisegundos);
   };
 
   /**
@@ -283,14 +297,17 @@ export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, a
       // verdad. Si no, el botón prometería algo que el backend iba a rechazar.
       const volverA =
         permitirDeshacer && puedeTransicionar(estadoNuevo, estadoPrevio) ? estadoPrevio : null;
+      setAvisoSaliendo(false);
       setAviso({ texto: textoAviso, volverA });
       programarCierre(volverA ? DURACION_CON_DESHACER : DURACION_SIMPLE);
       refFoco.current = foco;
     } catch (fallo) {
       setError(
-        fallo instanceof ErrorDeApi
-          ? fallo.message
-          : 'Ocurrió un error inesperado al cambiar el estado.',
+        esErrorDeConexion(fallo)
+          ? textoSinConexion('La carga no cambió de estado')
+          : fallo instanceof ErrorDeApi
+            ? fallo.message
+            : 'Ocurrió un error inesperado al cambiar el estado.',
       );
     } finally {
       setCambiandoA(null);
@@ -447,8 +464,8 @@ export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, a
 
       <ol className="pg-pasos">
         {FLUJO.map((paso, indice) => {
-          // Cinco situaciones posibles, y el orden importa: lo de la carga
-          // cancelada pisa al recorrido normal.
+          // Siete situaciones posibles, y el orden importa: lo de la carga
+          // cancelada pisa al recorrido normal, y lo del retiro vencido también.
           let situacion = 'pendiente';
           // Sólo los pasos ya alcanzados muestran su marca. Si la carga volvió
           // atrás, los que quedaron adelante vuelven a estar por hacer: la
@@ -467,6 +484,17 @@ export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, a
             situacion = 'anulado';
             marca = '';
             paraLector = 'no se va a hacer';
+          } else if (vencida && indice === indicePaso) {
+            // Retiro vencido (punto 3 del profesor): el paso actual no dice
+            // "Disponible" o "Pendiente" en azul, porque no lo está.
+            situacion = 'vencido';
+            marca = textosVencido.marca;
+            paraLector = 'paso actual, con el retiro vencido';
+          } else if (vencida && indice > indicePaso) {
+            // No puede avanzar hasta que le cambien la fecha.
+            situacion = 'anulado';
+            marca = '';
+            paraLector = 'no se puede hacer mientras esté vencida';
           } else if (indice < indicePaso || terminada) {
             situacion = 'cumplido';
             paraLector = 'hecho';
@@ -493,10 +521,13 @@ export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, a
               <span className="pg-paso__marca" aria-hidden="true">
                 {situacion === 'cumplido' && <IconoCheck width={16} height={16} />}
                 {situacion === 'cancelado' && <IconoCerrar width={14} height={14} />}
-                {situacion !== 'cumplido' && situacion !== 'cancelado' && indice + 1}
+                {situacion === 'vencido' && '!'}
+                {!['cumplido', 'cancelado', 'vencido'].includes(situacion) && indice + 1}
               </span>
               <span className="pg-paso__texto">
-                <span className="pg-paso__nombre">{etiquetaEstado(paso)}</span>
+                <span className="pg-paso__nombre">
+                  {situacion === 'vencido' ? textosVencido.paso : etiquetaEstado(paso)}
+                </span>
                 <span className="pg-paso__momento">{marca}</span>
                 <span className="pg-oculto"> ({paraLector})</span>
               </span>
@@ -521,6 +552,7 @@ export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, a
         className={[
           'pg-ahora',
           cancelada ? 'pg-ahora--cancelada' : '',
+          vencida ? 'pg-ahora--vencida' : '',
           terminada ? 'pg-ahora--entregada' : '',
         ]
           .filter(Boolean)
@@ -528,22 +560,33 @@ export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, a
       >
         {/* `tabindex="-1"` para poder recibir el foco cuando ya no queda ningún botón. */}
         <h3 className="pg-ahora__titulo" data-foco="titulo" tabIndex={-1}>
-          {TEXTOS[estado]?.titulo ?? etiquetaEstado(estado)}
+          {textosVencido?.titulo ?? TEXTOS[estado]?.titulo ?? etiquetaEstado(estado)}
         </h3>
         <p className="pg-ahora__detalle">
           {cancelada
             ? `Se canceló${
                 eventoCancelacion ? ` ${formatearFechaLarga(eventoCancelacion.marca_tiempo)}` : ''
               }. Ya no aparece en el listado de los camioneros.`
-            : TEXTOS[estado]?.detalle}
+            : (textosVencido?.detalle ?? TEXTOS[estado]?.detalle)}
         </p>
 
         {confirmacion ? (
           // La pregunta ocupa el lugar de los botones que la abrieron.
           recuadroConfirmacion()
         ) : (
-          (mostrarAvance || destinoRetroceso) && (
+          (mostrarAvance || destinoRetroceso || botonFecha) && (
             <div className="pg-ahora__acciones">
+              {/*
+                Retiro vencido: en el lugar de "Asignar camionero" (o donde
+                iría la próxima acción), la salida: cambiar la fecha.
+              */}
+              {botonFecha && (
+                <button type="button" className="ds-boton ds-boton--secundario" onClick={alCambiarFecha}>
+                  <IconoCalendario width={20} height={20} />
+                  Cambiar la fecha de retiro
+                </button>
+              )}
+
               {mostrarAvance && (
                 <button
                   type="button"
@@ -585,15 +628,32 @@ export default function ProgresoCarga({ estado, eventos = [], alCambiarEstado, a
         className="pg-avisos"
         role="status"
         aria-live="polite"
-        onMouseEnter={() => clearTimeout(refTemporizador.current)}
+        // Si el mouse o el foco llegan mientras se está yendo, vuelve.
+        onMouseEnter={() => {
+          clearTimeout(refTemporizador.current);
+          setAvisoSaliendo(false);
+        }}
         onMouseLeave={() => aviso && programarCierre(DURACION_AL_SALIR)}
         // Focus y blur de React burbujean, así que alcanza con ponerlos acá
         // para pausar mientras alguien está con el teclado sobre "Deshacer".
-        onFocus={() => clearTimeout(refTemporizador.current)}
+        onFocus={() => {
+          clearTimeout(refTemporizador.current);
+          setAvisoSaliendo(false);
+        }}
         onBlur={() => aviso && programarCierre(DURACION_AL_SALIR)}
       >
         {aviso && (
-          <div className={`pg-aviso${aviso.volverA ? '' : ' pg-aviso--solo'}`}>
+          <div
+            className={`pg-aviso${aviso.volverA ? '' : ' pg-aviso--solo'}${
+              avisoSaliendo ? ' pg-aviso--sale' : ''
+            }`}
+            onAnimationEnd={(evento) => {
+              if (evento.animationName === 'pg-aviso-sale') {
+                setAvisoSaliendo(false);
+                setAviso(null);
+              }
+            }}
+          >
             <span>{aviso.texto}</span>
             {aviso.volverA && (
               <button

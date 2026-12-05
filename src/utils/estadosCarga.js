@@ -34,22 +34,32 @@ export const FLUJO = Object.freeze([
 /**
  * Transiciones permitidas desde cada estado. Igual que en el backend: además
  * de avanzar se puede retroceder un paso, para corregir un clic equivocado.
- * `entregada` es terminal por RN-01 y `cancelada` por decisión del equipo.
+ * `cancelada` es el único estado del que ya no se vuelve.
  */
 export const TRANSICIONES = Object.freeze({
   [ESTADOS.DISPONIBLE]: [ESTADOS.PENDIENTE, ESTADOS.CANCELADA],
-  [ESTADOS.PENDIENTE]: [ESTADOS.ACEPTADA, ESTADOS.DISPONIBLE, ESTADOS.CANCELADA],
+  // Pendiente no vuelve a disponible: ver la nota en el backend (domain/estadosCarga.js).
+  [ESTADOS.PENDIENTE]: [ESTADOS.ACEPTADA, ESTADOS.CANCELADA],
   [ESTADOS.ACEPTADA]: [ESTADOS.EN_VIAJE, ESTADOS.PENDIENTE],
   [ESTADOS.EN_VIAJE]: [ESTADOS.ENTREGADA, ESTADOS.ACEPTADA],
-  [ESTADOS.ENTREGADA]: [],
+  // Entregada se puede deshacer: marcarla de más es un error fácil de cometer
+  // y antes dejaba la carga sin ninguna acción posible.
+  [ESTADOS.ENTREGADA]: [ESTADOS.EN_VIAJE],
   [ESTADOS.CANCELADA]: [],
 });
 
 /**
- * Estados de los que ya no se vuelve. Pasar a uno de ellos es irreversible,
- * así que la pantalla pide confirmación antes (HU 2.4 lo exige para cancelar).
+ * Estados de los que ya no se vuelve. Cancelar es la única salida sin retorno:
+ * una entrega marcada por error se deshace volviendo la carga a "En viaje".
  */
-export const ESTADOS_FINALES = Object.freeze([ESTADOS.ENTREGADA, ESTADOS.CANCELADA]);
+export const ESTADOS_FINALES = Object.freeze([ESTADOS.CANCELADA]);
+
+/**
+ * Pasos que la pantalla confirma antes de aplicar. Cancelar no se puede
+ * deshacer (HU 2.4 lo exige); marcar la entrega sí, pero cierra el viaje y
+ * habilita las calificaciones, así que conviene preguntar igual.
+ */
+const ESTADOS_QUE_SE_CONFIRMAN = Object.freeze([ESTADOS.ENTREGADA, ESTADOS.CANCELADA]);
 
 /**
  * Estados en los que una carga recibe postulaciones (HU 4): "disponible"
@@ -156,23 +166,21 @@ export function esCorreccion(estadoActual, estadoNuevo) {
 }
 
 /**
- * Indica si pasar a este estado es irreversible y hay que confirmarlo antes.
+ * Indica si hay que confirmar el paso a este estado antes de aplicarlo.
  *
  * @param {string} estadoNuevo - estado destino.
- * @returns {boolean} true si el destino es un estado final.
+ * @returns {boolean} true si ese paso se confirma.
  */
 export function requiereConfirmacion(estadoNuevo) {
-  return ESTADOS_FINALES.includes(estadoNuevo);
+  return ESTADOS_QUE_SE_CONFIRMAN.includes(estadoNuevo);
 }
 
 /**
  * Explica por qué una carga no se puede editar en su estado actual.
  *
- * Los dos casos no son lo mismo y por eso el texto cambia: una carga en viaje
- * está bloqueada *mientras* esté en ese estado, y si hace falta corregir algo
- * se la puede volver a "Aceptada"; una entregada está bloqueada para siempre,
- * porque es un estado final del que ya no se vuelve (RN-01). Decir "ya no se
- * pueden modificar" en los dos casos era falso para el primero.
+ * En viaje y entregada son bloqueos *mientras* dure ese estado, y el texto
+ * dice cómo salir de cada uno: volver la carga al paso anterior. Cancelada no
+ * tiene salida, y por eso su texto no ofrece ninguna.
  *
  * @param {string} estadoActual - estado en el que está la carga.
  * @returns {string} el motivo, o cadena vacía si en ese estado sí se puede editar.
@@ -182,7 +190,7 @@ export function motivoEdicionBloqueada(estadoActual) {
     return 'Mientras la carga está en viaje no se pueden modificar sus datos. Si necesitás corregir algo, volvé a pasarla a "Aceptada" primero.';
   }
   if (estadoActual === ESTADOS.ENTREGADA) {
-    return 'La carga ya fue entregada: sus datos quedan como registro de lo que pasó y no se pueden modificar.';
+    return 'La carga ya fue entregada: sus datos quedan como registro de lo que pasó. Si necesitás corregir algo, deshacé la entrega primero.';
   }
   if (estadoActual === ESTADOS.CANCELADA) {
     return 'La carga está cancelada: no tiene sentido modificar los datos de un viaje que no va a salir.';
@@ -205,27 +213,80 @@ export const ESTADOS_BLOQUEADOS_CANCELACION = Object.freeze([
 ]);
 
 /**
- * Explica por qué una carga no se puede cancelar en su estado actual. Mismo
- * texto que devuelve el backend en el 409 de `PATCH /cargas/:id/cancelar`,
- * para que el motivo sea igual tanto si se ve de entrada (botón
- * deshabilitado) como si el estado cambió mientras la pantalla estaba abierta
- * (409 reactivo).
+ * Explica, en un solo texto, por qué los botones "Editar" y "Cancelar carga"
+ * del detalle están deshabilitados en el estado actual, y cómo destrabarlos.
+ *
+ * Antes cada botón tenía su motivo debajo, en una columna angosta: dos textos
+ * de cuatro renglones que decían casi lo mismo y empujaban los botones debajo
+ * del título (corrección del profesor del 17/11, punto 2). Ahora los botones
+ * quedan siempre en el mismo lugar y el motivo va en un recuadro con todo el
+ * ancho. La salida nombra el botón que la hace en "Progreso de la carga".
  *
  * @param {string} estadoActual - estado en el que está la carga.
- * @returns {string} el motivo, o cadena vacía si en ese estado sí se puede cancelar.
+ * @returns {string} el motivo, o cadena vacía si los dos botones se pueden usar.
  */
-export function motivoCancelacionBloqueada(estadoActual) {
+export function motivoAccionesBloqueadas(estadoActual) {
   if (estadoActual === ESTADOS.ACEPTADA) {
-    return 'La carga ya tiene un camionero asignado: para cancelarla, primero volvela a pendiente.';
+    return 'La carga ya tiene un camionero asignado, así que no se puede cancelar. Para cancelarla, primero tocá "Volver a pendiente" en "Progreso de la carga".';
   }
   if (estadoActual === ESTADOS.EN_VIAJE) {
-    return 'La carga ya está en viaje: no se puede cancelar, sólo registrar su entrega.';
+    return 'La carga está en viaje, así que no se puede editar ni cancelar. Si necesitás corregir sus datos, tocá "Volver a aceptada" en "Progreso de la carga".';
   }
   if (estadoActual === ESTADOS.ENTREGADA) {
-    return 'La carga ya fue entregada: no se puede cancelar un hecho que ya ocurrió.';
+    return 'La carga ya fue entregada, así que no se puede editar ni cancelar: sus datos quedan como registro de lo que pasó. Si necesitás corregir algo, tocá "Volver a en viaje" en "Progreso de la carga".';
   }
   if (estadoActual === ESTADOS.CANCELADA) {
-    return 'La carga ya está cancelada.';
+    return 'La carga está cancelada: no se puede editar ni volver a activar.';
   }
   return '';
+}
+
+/**
+ * Textos de una carga con el retiro vencido: sigue sin camionero asignado
+ * (disponible o pendiente) y su fecha de retiro ya pasó.
+ *
+ * El criterio es el del backend: los camioneros ya no la ven ni pueden
+ * postularse, y tampoco se puede asignar aunque ya tenga postulados (409 "La
+ * fecha de retiro de esta carga ya pasó..."). La salida es cambiarle la fecha
+ * o cancelarla. Antes, el aviso de arriba del detalle lo decía, pero "Proceso
+ * de la carga" seguía diciendo "esperando transportista" y "Los transportistas
+ * ya la pueden ver" (corrección del profesor del 17/11, punto 3). Ahora los
+ * dos usan estos textos.
+ *
+ * Una carga sin fecha de retiro (se acuerda después) no vence: quien llama
+ * sólo usa esto si `retiroVencido(carga)`.
+ *
+ * @param {string} estadoActual - 'disponible' o 'pendiente'.
+ * @param {string} fechaRetiro - la fecha ya formateada para mostrar ("25/09/2026").
+ * `paso` y `marca` son lo que muestra el recorrido en el paso actual: en vez
+ * de "Disponible" o "Pendiente" en azul (no lo está), "Vencida" en ámbar con
+ * el día del retiro ("retiro 18/09").
+ *
+ * `postulados` (sólo pendiente) es la línea de la pestaña de postulados.
+ *
+ * @returns {{ aviso: string, titulo: string, detalle: string, paso: string, marca: string, postulados?: string } | null} null en los demás estados.
+ */
+export function textosRetiroVencido(estadoActual, fechaRetiro) {
+  const enElPaso = { paso: 'Vencida', marca: `retiro ${fechaRetiro.slice(0, 5)}` };
+  // El aviso de arriba sólo dice qué pasa; qué hacer lo explica el progreso,
+  // donde está el botón para cambiar la fecha.
+  const aviso = `La fecha de retiro (${fechaRetiro}) ya pasó.`;
+  if (estadoActual === ESTADOS.DISPONIBLE) {
+    return {
+      ...enElPaso,
+      aviso,
+      titulo: 'Cambiá la fecha para volver a publicarla',
+      detalle: 'Los camioneros ya no la ven. Con una fecha nueva vuelve a aparecerles y se pueden postular. Si el viaje ya no va, cancelala.',
+    };
+  }
+  if (estadoActual === ESTADOS.PENDIENTE) {
+    return {
+      ...enElPaso,
+      aviso,
+      titulo: 'Cambiá la fecha para poder asignarla',
+      detalle: 'Los camioneros que se postularon siguen en la lista: con una fecha nueva vas a poder asignársela a uno. Si el viaje ya no va, cancelala.',
+      postulados: 'Para asignar a uno, primero cambiá la fecha de retiro: ya pasó.',
+    };
+  }
+  return null;
 }

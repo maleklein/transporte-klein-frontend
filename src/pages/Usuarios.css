@@ -13,9 +13,9 @@
 }
 
 .us-contenido {
-  max-width: 1320px;
+  max-width: var(--ancho-amplio);
   margin: 0 auto;
-  padding: 28px;
+  padding: var(--margen-pagina);
 }
 
 .us-encabezado {
@@ -33,13 +33,26 @@
   color: var(--color-primario);
 }
 
+/* El botón del encabezado ("Nuevo Usuario", "Nueva Carga") es ~20px más alto
+   que el título. Centrados, el título bajaba 10px y la pantalla arrancaba más
+   abajo que las demás. Con este margen negativo el encabezado mide lo que el
+   título, y el título queda a la misma distancia de la barra en todas. Cuando
+   el botón baja a otra línea (celular) no hace falta. */
+@media (min-width: 600px) {
+  .us-encabezado > .ds-boton {
+    margin-block: -10px;
+  }
+}
+
 /* --- Barra de búsqueda y filtros (HU 1.3) --- */
 .us-filtros {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1fr auto;
+  /* La búsqueda (nombre, apellido, DNI o email) ocupa lo que antes eran dos campos. */
+  /* Rol y Estado con un mínimo, para que "Todos los estados" no se corte. */
+  grid-template-columns: minmax(0, 2fr) minmax(205px, 1fr) minmax(205px, 1fr) auto;
   gap: 16px;
   align-items: end;
-  padding: 20px;
+  padding: var(--relleno-caja);
   margin-bottom: 20px;
   border: 2px solid var(--color-borde-suave);
   border-radius: var(--radio);
@@ -58,10 +71,46 @@
 .us-limpiar {
   white-space: nowrap;
 }
+/* Campo de búsqueda con la lupa adentro, a la izquierda. */
+.us-buscar {
+  position: relative;
+}
 
-@media (max-width: 900px) {
+.us-buscar__icono {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-texto-suave);
+  pointer-events: none;
+}
+
+/* Con el contenedor adelante, para ganarle al padding de `.ds-campo__input`. */
+.us-buscar .us-buscar__input {
+  padding-left: 44px;
+  padding-right: 48px;
+}
+
+/* Sin la cruz del navegador: la reemplaza la × de los filtros aplicados, que
+   se ve igual en todos los navegadores y en los demás filtros. */
+.us-buscar__input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+/* Con algo escrito, la lupa toma el azul del filtro aplicado. */
+.us-buscar:has(.ds-campo__input--activo) .us-buscar__icono {
+  color: var(--color-primario);
+}
+
+@media (max-width: 1060px) {
   .us-filtros {
     grid-template-columns: 1fr 1fr;
+  }
+  /* En dos columnas, la búsqueda va sola en su fila y Rol y Estado debajo. */
+  .us-filtro--buscar {
+    grid-column: 1 / -1;
   }
 }
 
@@ -74,6 +123,11 @@
   }
 }
 
+/* A dónde se vuelve al pasar de página: un poco más arriba del contador. */
+.us-inicio-listado {
+  scroll-margin-top: 16px;
+}
+
 .us-contador {
   margin: 0 0 12px;
   font-size: var(--texto-base);
@@ -81,9 +135,43 @@
 }
 
 .us-tabla-caja {
+  /* relative: el texto oculto de la columna de la flecha es absolute y, sin
+     esto, se ubicaba respecto de la página y no de la caja. Quedaba fuera
+     del desplazamiento de la tabla, ensanchaba la página a ~900 px y el
+     celular la achicaba entera para que entrara. */
+  position: relative;
   border: 2px solid var(--color-borde-suave);
   border-radius: var(--radio);
   overflow-x: auto;
+}
+
+/* Barra de desplazamiento horizontal siempre a la vista cuando la tabla no
+   entra (en el celular, por ejemplo): la del sistema, en la Mac, sólo
+   aparece mientras se desplaza, y las últimas columnas quedaban afuera sin
+   que se notara. Chrome y Safari la dibujan con estas reglas; Firefox, con la de
+   abajo. */
+.us-tabla-caja::-webkit-scrollbar {
+  height: 14px;
+}
+
+.us-tabla-caja::-webkit-scrollbar-track {
+  background: var(--color-fondo-alt);
+}
+
+.us-tabla-caja::-webkit-scrollbar-thumb {
+  border: 3px solid var(--color-fondo-alt);
+  border-radius: 999px;
+  background: var(--color-borde);
+}
+
+.us-tabla-caja::-webkit-scrollbar-thumb:hover {
+  background: var(--color-primario);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .us-tabla-caja {
+    scrollbar-color: var(--color-borde) var(--color-fondo-alt);
+  }
 }
 
 .us-tabla {
@@ -112,25 +200,142 @@
   border-bottom: none;
 }
 
-/* Resalta brevemente el usuario recién agregado */
-.us-tabla tr.us-fila--nueva td {
-  background: var(--color-confirmar-claro);
+/* Toda la fila abre la ficha: se marca al pasar el mouse, como un botón. */
+.us-fila {
+  cursor: pointer;
 }
 
-.us-boton-accion {
-  padding: 8px 12px;
-  min-height: 36px;
-  white-space: nowrap;
+@media (hover: hover) {
+  .us-fila:hover td {
+    background: var(--color-primario-claro);
+  }
 }
 
-.us-acciones {
+/* El nombre es el botón que abre la ficha (teclado y lector de pantalla). Se
+   ve como el texto de la fila; el foco, con el contorno de siempre. */
+.us-abrir {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-texto);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* La flecha › del final, que dice que la fila se abre. */
+.us-flecha {
+  width: 44px;
+  color: var(--color-primario);
+}
+
+.us-flecha svg {
+  display: block;
+}
+
+/* Lista del celular (en lugar de la tabla, ver Usuarios.jsx). En la compu no
+   se muestra. */
+.us-lista {
+  display: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.us-lista li + li {
+  border-top: 1px solid var(--color-borde-suave);
+}
+
+.us-item {
   display: flex;
-  gap: 6px;
-  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 8px 10px 16px;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--color-texto);
+  text-align: left;
+  cursor: pointer;
 }
 
-/* Encabezado de la columna de acciones: sin texto visible, solo para lectores de pantalla. */
-.us-columna-oculta {
+.us-item:active {
+  background: var(--color-primario-claro);
+}
+
+.us-item:focus-visible {
+  outline-offset: -3px;
+}
+
+.us-item__texto {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.us-item__nombre {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.us-item__dato {
+  font-size: var(--texto-ayuda);
+  color: var(--color-texto-suave);
+  overflow-wrap: anywhere;
+}
+
+.us-item .ds-etiqueta-estado {
+  flex-shrink: 0;
+}
+
+.us-item__flecha {
+  flex-shrink: 0;
+  color: var(--color-primario);
+}
+
+@media (max-width: 720px) {
+  .us-tabla {
+    display: none;
+  }
+
+  .us-lista {
+    display: block;
+  }
+}
+
+/* La fila del usuario recién creado se resalta y se desvanece sola: alcanza
+   para ubicarla, y no queda verde como si significara otra cosa. */
+.us-tabla tr.us-fila--nueva td,
+.us-item.us-fila--nueva {
+  animation: us-resaltado 4s ease-out forwards;
+}
+
+@keyframes us-resaltado {
+  0%,
+  40% {
+    background: var(--color-confirmar-claro);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .us-tabla tr.us-fila--nueva td,
+  .us-item.us-fila--nueva {
+    animation-duration: 0.01s;
+    animation-delay: 3s;
+  }
+}
+
+/* Texto que no se ve pero sí lee el lector de pantalla. */
+.us-columna-oculta,
+.us-solo-lectores {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -139,18 +344,32 @@
   white-space: nowrap;
 }
 
-.us-aviso-error {
+/* Aviso de "sin resultados": qué no coincidió y la salida, ahí mismo. */
+.us-sin-resultados {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: var(--radio-chico);
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.us-sin-resultados__icono {
+  color: var(--color-texto-suave);
+}
+
+.us-sin-resultados__titulo {
+  margin: 0;
   font-size: var(--texto-base);
   font-weight: 600;
-  margin-bottom: 20px;
-  border: 2px solid var(--color-peligro);
-  background: var(--color-peligro-claro);
-  color: var(--color-peligro-oscuro);
+  color: var(--color-texto);
+}
+
+.us-sin-resultados__ayuda {
+  margin: 0 0 8px;
+  max-width: 460px;
+  font-size: var(--texto-base);
+  color: var(--color-texto-suave);
 }
 
 .us-vacio {

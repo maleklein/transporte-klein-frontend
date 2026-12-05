@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { emitirCalificacion, obtenerCalificacionViaje } from '../api/calificaciones';
-import { IconoGuardar, IconoReintentar } from './Iconos';
+import { IconoCheck, IconoGuardar, IconoInfo, IconoReintentar } from './Iconos';
+import { volverA } from '../utils/volver';
+import { useAvisoSinConexion } from './contextoConexion';
+import { esErrorDeConexion, textoSinConexion } from '../utils/conexion';
 import './Calificaciones.css';
 
 /** Se monta para una carga entregada. El servidor determina el camionero asignado y si el admin creador puede calificar. */
 export default function CalificacionCarga({ idCarga }) {
+  // El perfil del camionero vuelve a la carga con el `state` con el que se abrió, así sus migas siguen la misma cadena.
+  const location = useLocation();
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
-  const [aviso, setAviso] = useState('');
+  // { tipo: 'exito' | 'info', texto } o null.
+  const [aviso, setAviso] = useState(null);
   const [puntaje, setPuntaje] = useState('');
   const [comentario, setComentario] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -16,6 +22,7 @@ export default function CalificacionCarga({ idCarga }) {
   const [cargando, setCargando] = useState(true);
   const [sinPermiso, setSinPermiso] = useState(false);
   const enviando = useRef(false);
+  const avisarSiFaltaConexion = useAvisoSinConexion();
 
   useEffect(() => {
     const controlador = new AbortController();
@@ -26,12 +33,14 @@ export default function CalificacionCarga({ idCarga }) {
       .then(setDatos)
       .catch((e) => {
         if (e.name === 'AbortError') return;
+        // Sin conexión, el detalle entero pasa a la pantalla de "Sin conexión".
+        if (avisarSiFaltaConexion(e)) return;
         setError(e.message);
         setSinPermiso(e.estado === 403);
       })
       .finally(() => { if (!controlador.signal.aborted) setCargando(false); });
     return () => controlador.abort();
-  }, [idCarga, version]);
+  }, [idCarga, version, avisarSiFaltaConexion]);
 
   async function enviar(evento) {
     evento.preventDefault();
@@ -42,11 +51,14 @@ export default function CalificacionCarga({ idCarga }) {
     try {
       const emitida = await emitirCalificacion({ id_carga: Number(idCarga), puntaje: Number(puntaje), comentario });
       setDatos((anterior) => ({ ...anterior, emitida, puede_calificar: false }));
-      setAviso('Tu calificación se guardó correctamente.');
+      setAviso({ tipo: 'exito', texto: 'Tu calificación se guardó correctamente.' });
     } catch (e) {
       if (e.estado === 409) {
-        setAviso(e.message);
+        // 409: el viaje ya se calificó (por ejemplo, desde otra pestaña). Informa, no es un error.
+        setAviso({ tipo: 'info', texto: e.message });
         setVersion((v) => v + 1);
+      } else if (esErrorDeConexion(e)) {
+        setError(textoSinConexion('La calificación no se envió', { formulario: true }));
       } else setError(e.message);
     } finally {
       enviando.current = false;
@@ -57,14 +69,19 @@ export default function CalificacionCarga({ idCarga }) {
   return (
     <section className="dc-card cal-seccion" aria-labelledby="cal-titulo">
       <h2 id="cal-titulo">Calificación del viaje</h2>
-      {aviso && <p role="status" className="cal-aviso">{aviso}</p>}
+      {aviso && (
+        <p role="status" className={`ds-aviso ds-aviso--${aviso.tipo}`}>
+          {aviso.tipo === 'exito' ? <IconoCheck width={20} height={20} /> : <IconoInfo width={20} height={20} />}
+          <span>{aviso.texto}</span>
+        </p>
+      )}
       {cargando ? <p role="status">Consultando la calificación...</p> : <>
         {error && <div role={sinPermiso ? 'status' : 'alert'}>
           <p>{error}</p>
           {!sinPermiso && !datos && <button type="button" className="ds-boton ds-boton--secundario" onClick={() => setVersion((v) => v + 1)}><IconoReintentar />Reintentar</button>}
         </div>}
         {!sinPermiso && datos && <>
-          <p>Camionero: <Link to={`/perfiles/${datos.contraparte.id_usuario}`}>
+          <p>Camionero: <Link to={`/perfiles/${datos.contraparte.id_usuario}`} state={volverA(`/cargas/${idCarga}`, 'Volver a la carga', location.state, `Carga #${idCarga}`)}>
             {datos.contraparte.nombre} {datos.contraparte.apellido}
           </Link>. Consultá su perfil y reputación.</p>
           {datos.emitida ? <div className="cal-evaluacion">
@@ -84,7 +101,7 @@ export default function CalificacionCarga({ idCarga }) {
               <label htmlFor="cal-comentario">Comentario (opcional)</label>
               <textarea id="cal-comentario" rows={4} maxLength={1000} value={comentario} onChange={(e) => setComentario(e.target.value)} aria-describedby="cal-limite" />
               <small id="cal-limite">Hasta 1000 caracteres. Describí tu experiencia con el viaje.</small>
-              <button className="ds-boton ds-boton--primario" type="submit" disabled={!puntaje || guardando}><IconoGuardar />{guardando ? 'Guardando...' : 'Enviar calificación'}</button>
+              <button className="ds-boton ds-boton--confirmar" type="submit" disabled={!puntaje || guardando}><IconoGuardar />{guardando ? 'Guardando...' : 'Enviar calificación'}</button>
             </fieldset>
           </form> : <p>{datos.motivo}</p>}
         </>}
