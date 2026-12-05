@@ -4,7 +4,7 @@ import { emitirCalificacion, obtenerCalificacionViaje } from '../api/calificacio
 import { IconoGuardar, IconoReintentar } from './Iconos';
 import './Calificaciones.css';
 
-/** Se monta para una carga entregada. El servidor determina la contraparte y el permiso. */
+/** Se monta para una carga entregada. El servidor determina el camionero asignado y si el admin creador puede calificar. */
 export default function CalificacionCarga({ idCarga }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
@@ -64,7 +64,7 @@ export default function CalificacionCarga({ idCarga }) {
           {!sinPermiso && !datos && <button type="button" className="ds-boton ds-boton--secundario" onClick={() => setVersion((v) => v + 1)}><IconoReintentar />Reintentar</button>}
         </div>}
         {!sinPermiso && datos && <>
-          <p>Contraparte: <Link to={`/perfiles/${datos.contraparte.id_usuario}`}>
+          <p>Camionero: <Link to={`/perfiles/${datos.contraparte.id_usuario}`}>
             {datos.contraparte.nombre} {datos.contraparte.apellido}
           </Link>. Consultá su perfil y reputación.</p>
           {datos.emitida ? <div className="cal-evaluacion">
@@ -73,7 +73,7 @@ export default function CalificacionCarga({ idCarga }) {
             <p>Registrada el {new Date(datos.emitida.creado_en).toLocaleString('es-AR', { hourCycle: 'h23' })}. No se puede modificar.</p>
           </div> : datos.puede_calificar ? <form onSubmit={enviar}>
             <fieldset disabled={guardando} className="cal-campos">
-              <legend>Evaluá el desempeño de tu contraparte</legend>
+              <legend>Evaluá el desempeño del camionero</legend>
               <p>Elegí de 1 (muy malo) a 5 (muy bueno). Solo podés calificar una vez por viaje.</p>
               <div className="cal-puntajes" role="group" aria-label="Puntaje obligatorio">
                 {[1, 2, 3, 4, 5].map((valor) => <label key={valor} className={puntaje === String(valor) ? 'cal-puntaje cal-puntaje--activo' : 'cal-puntaje'}>
