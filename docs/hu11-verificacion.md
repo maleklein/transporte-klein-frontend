@@ -6,8 +6,8 @@
 2. Ingresar como administrador creador de una carga. Asignarla a un camionero postulado y registrar los estados En viaje y Entregada. Usar un viaje de prueba, porque la entrega es definitiva.
 3. En el detalle entregado aparece Calificación del viaje. Elegir un puntaje de 1 a 5, escribir opcionalmente un comentario y enviar.
 4. Comprobar la confirmación y que el formulario se reemplaza por la evaluación guardada. Al recargar sigue guardada y no permite volver a calificar.
-5. Abrir el enlace de la contraparte: su perfil muestra promedio, cantidad e historial. «Cómo se calcula» explica los pesos acordados.
-6. Ingresar con el camionero asignado. Desde Mis viajes abrir el mismo viaje entregado y calificar al administrador creador.
+5. Abrir el enlace del camionero: su perfil muestra promedio, cantidad e historial. «Cómo se calcula» explica los pesos acordados.
+6. Ingresar con el camionero asignado. Desde Mis viajes abrir el mismo viaje entregado: no aparece el bloque de calificación, porque el camionero no califica.
 7. Consultar Mi perfil desde la barra de navegación. Los administradores también ven reputación desde Usuarios → Ver.
 8. Una carga sin entregar no ofrece el formulario. Un administrador distinto del creador no puede calificar ese viaje.
 
