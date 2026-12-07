@@ -242,7 +242,7 @@ export function motivoAccionesBloqueadas(estadoActual) {
     return 'La carga está en viaje, así que no se puede editar ni cancelar. Si necesitás corregir sus datos, tocá "Volver a aceptada" en "Progreso de la carga".';
   }
   if (estadoActual === ESTADOS.ENTREGADA) {
-    return 'La carga ya fue entregada, así que no se puede editar ni cancelar: sus datos quedan como registro de lo que pasó. Si necesitás corregir algo, tocá "Volver a en viaje" en "Progreso de la carga".';
+    return 'Ya fue entregada: no se puede editar ni cancelar. Para corregir algo, tocá «Volver a en viaje» en «Progreso de la carga».';
   }
   if (estadoActual === ESTADOS.CANCELADA) {
     return 'La carga está cancelada: no se puede editar ni volver a activar.';
