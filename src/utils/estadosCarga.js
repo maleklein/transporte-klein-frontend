@@ -70,6 +70,13 @@ const ESTADOS_QUE_SE_CONFIRMAN = Object.freeze([ESTADOS.ENTREGADA, ESTADOS.CANCE
 export const ESTADOS_ABIERTOS = Object.freeze([ESTADOS.DISPONIBLE, ESTADOS.PENDIENTE]);
 
 /**
+ * Categoría "vencida" del panel y las métricas: no es un estado de la base,
+ * sino una carga disponible o pendiente con la fecha de retiro ya pasada
+ * (ver `retiroVencido`). El backend la cuenta aparte en `cargas_por_estado`.
+ */
+export const CATEGORIA_VENCIDA = 'vencida';
+
+/**
  * Texto para mostrar de cada estado. Hace falta porque en la base se guarda
  * `en_viaje` con guión bajo, y capitalizar sin más daría "En_viaje".
  */
@@ -80,6 +87,7 @@ const ETIQUETAS = Object.freeze({
   [ESTADOS.EN_VIAJE]: 'En viaje',
   [ESTADOS.ENTREGADA]: 'Entregada',
   [ESTADOS.CANCELADA]: 'Cancelada',
+  [CATEGORIA_VENCIDA]: 'Vencida',
 });
 
 /**
@@ -91,6 +99,7 @@ const SUFIJOS_CSS = Object.freeze({
   [ESTADOS.EN_VIAJE]: 'en-viaje',
   [ESTADOS.ENTREGADA]: 'entregada',
   [ESTADOS.CANCELADA]: 'cancelada',
+  [CATEGORIA_VENCIDA]: 'vencida',
 });
 
 /**
@@ -233,7 +242,7 @@ export function motivoAccionesBloqueadas(estadoActual) {
     return 'La carga está en viaje, así que no se puede editar ni cancelar. Si necesitás corregir sus datos, tocá "Volver a aceptada" en "Progreso de la carga".';
   }
   if (estadoActual === ESTADOS.ENTREGADA) {
-    return 'La carga ya fue entregada, así que no se puede editar ni cancelar: sus datos quedan como registro de lo que pasó. Si necesitás corregir algo, tocá "Volver a en viaje" en "Progreso de la carga".';
+    return 'Ya fue entregada: no se puede editar ni cancelar. Para corregir algo, tocá «Volver a en viaje» en «Progreso de la carga».';
   }
   if (estadoActual === ESTADOS.CANCELADA) {
     return 'La carga está cancelada: no se puede editar ni volver a activar.';

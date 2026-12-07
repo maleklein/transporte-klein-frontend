@@ -19,7 +19,7 @@ import { obtenerMetricas } from '../api/metricas';
 import { listarNotificaciones } from '../api/notificaciones';
 import { ErrorDeApi } from '../api/usuarios';
 import { formatearFecha, rangoDePeriodo, rutaCargasPorEstado, rutaPendientesAsignacion } from '../utils/carga';
-import { ESTADOS, etiquetaEstado } from '../utils/estadosCarga';
+import { CATEGORIA_VENCIDA, ESTADOS, etiquetaEstado } from '../utils/estadosCarga';
 import { desdeInicio } from '../utils/volver';
 // Las tarjetas de resumen (`pcm-tarjeta`) son las del panel del camionero
 // (HU 17): se reusan sus estilos para que los dos paneles se vean igual.
@@ -35,6 +35,7 @@ const ORDEN_ESTADOS = [
   ESTADOS.EN_VIAJE,
   ESTADOS.ENTREGADA,
   ESTADOS.CANCELADA,
+  CATEGORIA_VENCIDA,
 ];
 
 /**
@@ -275,6 +276,22 @@ export default function PanelAdministrador() {
                   */}
                   {ORDEN_ESTADOS.map((estado) => {
                     const cantidad = metricas.valor.cargas_por_estado?.[estado] ?? 0;
+                    // "Vencida" no es un estado de la base: el listado todavía no
+                    // la puede filtrar, así que su casilla no lleva a ningún lado.
+                    if (estado === CATEGORIA_VENCIDA) {
+                      return (
+                        <li key={estado}>
+                          <div
+                            className="pa-estado"
+                            role="group"
+                            aria-label={`${cantidad} ${cantidad === 1 ? 'carga vencida' : 'cargas vencidas'} (retiro ya pasado)`}
+                          >
+                            <span className="pa-estado__valor">{cantidad}</span>
+                            <EstadoCarga estado={estado} />
+                          </div>
+                        </li>
+                      );
+                    }
                     return (
                       <li key={estado}>
                         <Link

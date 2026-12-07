@@ -18,14 +18,14 @@ import { obtenerMetricas } from '../api/metricas';
 import { ErrorDeApi } from '../api/usuarios';
 import { evitarFoco } from '../utils/formulario';
 import { formatearFecha } from '../utils/carga';
-import { etiquetaEstado, sufijoEstado } from '../utils/estadosCarga';
+import { CATEGORIA_VENCIDA, etiquetaEstado, sufijoEstado } from '../utils/estadosCarga';
 import { destinoVolver } from '../utils/volver';
 import { useAvisoSinConexion } from '../components/contextoConexion';
 import './DetalleCarga.css';
 import './Metricas.css';
 
 /** Orden fijo en el que se muestran los estados en el gráfico de barras. */
-const ORDEN_ESTADOS = ['disponible', 'pendiente', 'aceptada', 'en_viaje', 'entregada', 'cancelada'];
+const ORDEN_ESTADOS = ['disponible', 'pendiente', 'aceptada', 'en_viaje', 'entregada', 'cancelada', CATEGORIA_VENCIDA];
 
 /**
  * Color sólido por estado para el gráfico "Cargas por estado". Mismo criterio
@@ -38,6 +38,7 @@ const COLOR_POR_SUFIJO = {
   'en-viaje': '#8A5300',
   entregada: '#1B5E20',
   cancelada: '#8E1F1F',
+  vencida: '#5B2A86',
   neutro: '#4A5568',
 };
 
