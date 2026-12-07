@@ -623,6 +623,11 @@ select.ds-campo__input,
   color: var(--color-peligro-oscuro);
 }
 
+.ds-estado-carga--vencida {
+  background: #F1E8FA;
+  color: #5B2A86;
+}
+
 .ds-estado-carga--neutro {
   background: var(--color-fondo-alt);
   color: var(--color-texto-suave);
